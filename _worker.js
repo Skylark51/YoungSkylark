@@ -1,6 +1,8 @@
+import { sanitizeRichHTML,defaultPostSettings,normalizePostSettings,preparePostDetails,detailUpsert,attachPostDetails,attachManyPostDetails,publicPostRecord,duePostList,postIsPublic,postIsDue,verifyPostPassword,adminExtraRoutes,publicMedia,searchSite } from './cms-backend.js';
+import { handlePublicFeatures,canReadPost } from './cms-public.js';
 import { renderSite } from './site-template.js';
 const SITE_ORIGIN = 'https://youngskylark.com';
-const MAX_REQUEST_BYTES = 200000;
+const MAX_REQUEST_BYTES = 700000;
 const jwksCache = new Map();
 const JSON_HEADERS = {'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff','x-robots-tag':'noindex'};
 class HttpError extends Error { constructor(status, message, code='request_error'){super(message);this.status=status;this.code=code;} }
@@ -14,28 +16,28 @@ function jwtJSON(value){return JSON.parse(new TextDecoder('utf-8',{fatal:true}).
 function teamIssuer(env){
   const raw=String(env.ACCESS_TEAM_DOMAIN||'').trim().replace(/\/$/,'');
   let url;
-  try{url=new URL(raw.startsWith('https://')?raw:'https://'+raw);}catch{fail(503,'Administrator sign-in is not configured.','auth_not_configured');}
-  if(url.protocol!=='https:'||url.port||url.username||url.password||url.pathname!=='/'||url.search||url.hash||!/^([a-z0-9][a-z0-9-]*)\.cloudflareaccess\.com$/.test(url.hostname))fail(503,'Administrator sign-in is not configured.','auth_not_configured');
-  if(!/^[a-fA-F0-9]{64}$/.test(String(env.ACCESS_AUD||''))||!/^\S+@\S+\.\S+$/.test(String(env.ADMIN_EMAIL||'')))fail(503,'Administrator sign-in is not configured.','auth_not_configured');
+  try{url=new URL(raw.startsWith('https://')?raw:'https://'+raw);}catch{fail(503,'관리자 로그인 설정이 완료되지 않았습니다.','auth_not_configured');}
+  if(url.protocol!=='https:'||url.port||url.username||url.password||url.pathname!=='/'||url.search||url.hash||!/^([a-z0-9][a-z0-9-]*)\.cloudflareaccess\.com$/.test(url.hostname))fail(503,'관리자 로그인 설정이 완료되지 않았습니다.','auth_not_configured');
+  if(!/^[a-fA-F0-9]{64}$/.test(String(env.ACCESS_AUD||''))||!/^\S+@\S+\.\S+$/.test(String(env.ADMIN_EMAIL||'')))fail(503,'관리자 로그인 설정이 완료되지 않았습니다.','auth_not_configured');
   return url.origin;
 }
 async function signingKeys(issuer,kid){
   const now=Date.now(),cached=jwksCache.get(issuer);
   if(cached&&cached.expires>now&&cached.keys.some(k=>k.kid===kid))return cached.keys;
-  if(cached&&cached.lastFetch>now-30000)fail(401,'Please sign in again.','invalid_session');
+  if(cached&&cached.lastFetch>now-30000)fail(401,'다시 로그인해 주세요.','invalid_session');
   const response=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'manual'});
-  if(!response.ok)fail(503,'The sign-in service is temporarily unavailable.','auth_unavailable');
+  if(!response.ok)fail(503,'로그인 서비스를 잠시 사용할 수 없습니다.','auth_unavailable');
   const data=await response.json();
-  if(!Array.isArray(data.keys)||data.keys.length>20)fail(503,'The sign-in service returned invalid signing keys.','auth_unavailable');
+  if(!Array.isArray(data.keys)||data.keys.length>20)fail(503,'로그인 서명 키를 확인하지 못했습니다.','auth_unavailable');
   const keys=data.keys.filter(k=>k.kty==='RSA'&&(!k.alg||k.alg==='RS256')&&(!k.use||k.use==='sig'));
   jwksCache.set(issuer,{keys,expires:now+600000,lastFetch:now});
   return keys;
 }
 export async function authenticate(request,env){
   const issuer=teamIssuer(env);
-  if(new URL(request.url).origin!==SITE_ORIGIN)fail(403,'Administrator access is available on youngskylark.com only.','wrong_host');
+  if(new URL(request.url).origin!==SITE_ORIGIN)fail(403,'관리자 기능은 youngskylark.com에서만 사용할 수 있습니다.','wrong_host');
   const raw=request.headers.get('Cf-Access-Jwt-Assertion');
-  if(!raw||raw.length>16384)fail(401,'Sign in through Cloudflare Access to continue.','sign_in_required');
+  if(!raw||raw.length>16384)fail(401,'Cloudflare Access로 로그인해 주세요.','sign_in_required');
   let payload,phase='parse_parts';
   try{
     const pieces=raw.split('.');
@@ -68,67 +70,71 @@ export async function authenticate(request,env){
     // Access asserts this identity after its configured login policy. Cloudflare Access does not
     // normally supply an email_verified claim. An explicitly false claim is rejected.
     phase='email_allowlist';
-    if(typeof payload.email!=='string'||payload.email_verified===false||payload.email.trim().toLowerCase()!==env.ADMIN_EMAIL.trim().toLowerCase())fail(403,'This account is not allowed to edit the site (email_allowlist).','not_an_administrator');
+    if(typeof payload.email!=='string'||payload.email_verified===false||payload.email.trim().toLowerCase()!==env.ADMIN_EMAIL.trim().toLowerCase())fail(403,'이 계정에는 사이트 편집 권한이 없습니다 (email_allowlist).','not_an_administrator');
   }catch(error){
     if(error instanceof HttpError)throw error;
     // Fixed diagnostic names contain no claim values, tokens, identities, or credentials.
-    fail(401,'Your session could not be verified ('+phase+'). Please sign in again.','invalid_session_'+phase);
+    fail(401,'로그인 상태를 확인하지 못했습니다 ('+phase+'). 다시 로그인해 주세요.','invalid_session_'+phase);
   }
   const csrfToken=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw+'\n'+SITE_ORIGIN+'\nYoungSkylark CMS'))));
   return {email:payload.email,csrfToken};
 }
 async function requestJSON(request,session){
-  if(request.headers.get('origin')!==SITE_ORIGIN)fail(403,'This request must come from the site editor.','invalid_origin');
-  if(request.headers.get('x-csrf-token')!==session.csrfToken)fail(403,'Refresh the editor and try again.','invalid_csrf');
-  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))fail(415,'Send JSON data.','unsupported_content_type');
+  if(request.headers.get('origin')!==SITE_ORIGIN)fail(403,'사이트 편집기에서 다시 요청해 주세요.','invalid_origin');
+  if(request.headers.get('x-csrf-token')!==session.csrfToken)fail(403,'편집기를 새로고침한 뒤 다시 시도해 주세요.','invalid_csrf');
+  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))fail(415,'JSON 형식으로 요청해 주세요.','unsupported_content_type');
   const length=Number(request.headers.get('content-length')||0);
-  if(length>MAX_REQUEST_BYTES)fail(413,'The post is too large.','request_too_large');
+  if(length>MAX_REQUEST_BYTES)fail(413,'본문 크기가 제한을 초과했습니다.','request_too_large');
   const reader=request.body?.getReader();let chunks=[],size=0;
-  if(reader){while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>MAX_REQUEST_BYTES){await reader.cancel();fail(413,'The post is too large.','request_too_large');}chunks.push(part.value);}}
+  if(reader){while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>MAX_REQUEST_BYTES){await reader.cancel();fail(413,'본문 크기가 제한을 초과했습니다.','request_too_large');}chunks.push(part.value);}}
   const buffer=new Uint8Array(size);let offset=0;for(const chunk of chunks){buffer.set(chunk,offset);offset+=chunk.length;}
-  let value;try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer));}catch{fail(400,'The request contains invalid JSON.','invalid_json');}
-  if(!value||typeof value!=='object'||Array.isArray(value))fail(400,'Send a post object.','invalid_json');
+  let value;try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(buffer));}catch{fail(400,'요청의 JSON 형식을 확인해 주세요.','invalid_json');}
+  if(!value||typeof value!=='object'||Array.isArray(value))fail(400,'게시글 정보를 올바른 형식으로 보내 주세요.','invalid_json');
   return value;
 }
 function textField(data,name,max,required=false){
   const value=data[name]??'';
-  if(typeof value!=='string'||value.length>max)fail(400,name+' must be text up to '+max+' characters.','invalid_field');
-  const result=value.trim();if(required&&!result)fail(400,name+' is required.','invalid_field');return result;
+  if(typeof value!=='string'||value.length>max)fail(400,name+' 항목은 '+max+'자 이하로 입력해 주세요.','invalid_field');
+  const result=value.trim();if(required&&!result)fail(400,name+' 항목을 입력해 주세요.','invalid_field');return result;
 }
 export function validatePost(data,current=null){
   const merged={...(current||{}),...data};
   const title=textField(merged,'title',200,true),slug=textField(merged,'slug',100,true);
-  if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))fail(400,'Use lowercase letters, numbers, and single hyphens for the slug.','invalid_slug');
+  if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))fail(400,'주소는 영문 소문자, 숫자, 하이픈으로 입력해 주세요.','invalid_slug');
   const excerpt=textField(merged,'excerpt',600),body=textField(merged,'body',150000),bibliography=textField(merged,'bibliography',12000);
   let doi=textField(merged,'doi',1000);
   if(doi){if(/^10\.\d{4,9}\/\S+$/i.test(doi))doi='https://doi.org/'+doi;
-    let url;try{url=new URL(doi);}catch{fail(400,'Enter a DOI or an HTTPS DOI link.','invalid_doi');}
-    if(url.protocol!=='https:'||url.username||url.password||url.hostname!=='doi.org')fail(400,'Use an HTTPS doi.org link or a DOI beginning with 10.','invalid_doi');
+    let url;try{url=new URL(doi);}catch{fail(400,'DOI 또는 HTTPS DOI 링크를 입력해 주세요.','invalid_doi');}
+    if(url.protocol!=='https:'||url.username||url.password||url.hostname!=='doi.org')fail(400,'https://doi.org 링크 또는 10.으로 시작하는 DOI를 입력해 주세요.','invalid_doi');
     doi=url.href;}
   const category=merged.category||'article',status=merged.status||'draft';
-  if(!['article','research','publication'].includes(category))fail(400,'Choose a supported post category.','invalid_category');
-  if(!['draft','published','archived'].includes(status))fail(400,'Choose a supported post status.','invalid_status');
-  if(status==='published'&&!body)fail(400,'Add some content before publishing.','empty_post');
+  if(!['article','research','publication'].includes(category))fail(400,'게시글 분류를 확인해 주세요.','invalid_category');
+  if(!['draft','published','archived'].includes(status))fail(400,'게시글 상태를 확인해 주세요.','invalid_status');
+  if(status==='published'&&!body)fail(400,'발행하기 전에 본문을 작성해 주세요.','empty_post');
   const tags=merged.tags??[];
-  if(!Array.isArray(tags)||tags.length>12||tags.some(t=>typeof t!=='string'||!t.trim()||t.length>40))fail(400,'Use up to 12 tags, each at most 40 characters.','invalid_tags');
+  if(!Array.isArray(tags)||tags.length>30||tags.some(t=>typeof t!=='string'||!t.trim()||t.length>40))fail(400,'태그는 30개까지, 각각 40자 이하로 입력해 주세요.','invalid_tags');
   return {title,slug,excerpt,body,bibliography,doi,category,status,tags:[...new Set(tags.map(t=>t.trim()))]};
 }
 function mapPost(row){
   if(!row)return null;
   return {id:row.id,title:row.title,slug:row.slug,excerpt:row.excerpt,body:row.body,category:row.category,status:row.status,bibliography:row.bibliography,doi:row.doi,tags:JSON.parse(row.tags||'[]'),version:row.version,createdAt:row.created_at,updatedAt:row.updated_at,publishedAt:row.published_at};
 }
-function database(env){if(!env.DB||typeof env.DB.prepare!=='function')fail(503,'Publishing storage is not configured yet.','storage_not_configured');return env.DB;}
+function database(env){if(!env.DB||typeof env.DB.prepare!=='function')fail(503,'게시글 저장소가 아직 연결되지 않았습니다.','storage_not_configured');return env.DB;}
 const allColumns='id,title,slug,excerpt,body,category,status,bibliography,doi,tags,version,created_at,updated_at,published_at';
 const listColumns='id,title,slug,excerpt,category,status,bibliography,doi,tags,version,created_at,updated_at,published_at';
-async function byId(db,id){return mapPost(await db.prepare('SELECT '+allColumns+' FROM posts WHERE id = ?').bind(id).first());}
-function assertVersion(data,current){if(!Number.isInteger(data.version)||data.version!==current.version)fail(409,'This post changed in another session. Reload it before saving.','version_conflict');}
+async function byId(db,id,options={}){return attachPostDetails(db,mapPost(await db.prepare('SELECT '+allColumns+' FROM posts WHERE id = ?').bind(id).first()),options);}
+function assertVersion(data,current){if(!Number.isInteger(data.version)||data.version!==current.version)fail(409,'다른 창에서 이 글이 수정되었습니다. 다시 불러온 뒤 저장해 주세요.','version_conflict');}
 async function changePost(db,id,data,{archive=false,restore=false}={}){
-  const current=await byId(db,id);if(!current)fail(404,'Post not found.','not_found');assertVersion(data,current);
+  const current=await byId(db,id,{includeSecret:true});if(!current)fail(404,'게시글을 찾을 수 없습니다.','not_found');assertVersion(data,current);
   const post=validatePost({...data,...(archive?{status:'archived'}:{}),...(restore?{status:'draft'}:{})},current),now=new Date().toISOString();
+  const details=await preparePostDetails(db,{...data,status:post.status,body:post.body},current);
   const publishedAt=post.status==='published'?(current.publishedAt||now):current.publishedAt;
-  const result=await db.prepare('UPDATE posts SET title=?,slug=?,excerpt=?,body=?,category=?,status=?,bibliography=?,doi=?,tags=?,version=version+1,updated_at=?,published_at=? WHERE id=? AND version=?')
-    .bind(post.title,post.slug,post.excerpt,post.body,post.category,post.status,post.bibliography,post.doi,JSON.stringify(post.tags),now,publishedAt,id,current.version).run();
-  if(result.meta?.changes!==1)fail(409,'This post changed in another session. Reload it before saving.','version_conflict');
+  const results=await db.batch([
+    db.prepare('UPDATE posts SET title=?,slug=?,excerpt=?,body=?,category=?,status=?,bibliography=?,doi=?,tags=?,version=version+1,updated_at=?,published_at=? WHERE id=? AND version=?')
+      .bind(post.title,post.slug,post.excerpt,details.body,post.category,post.status,post.bibliography,post.doi,JSON.stringify(post.tags),now,publishedAt,id,current.version),
+    detailUpsert(db,id,details,true)
+  ]);
+  if(results[0]?.meta?.changes!==1)fail(409,'다른 창에서 이 글이 수정되었습니다. 다시 불러온 뒤 저장해 주세요.','version_conflict');
   return byId(db,id);
 }
 function safeURL(value,image=false){
@@ -180,42 +186,51 @@ function pageShell(title,description,content,{path='/',noindex=false}={}){
 }
 function htmlResponse(html,status=200,privatePage=false){return new Response(html,{status,headers:{'content-type':'text/html; charset=utf-8','cache-control':privatePage?'no-store':'public, max-age=0, must-revalidate','x-content-type-options':'nosniff',...(privatePage?{'x-robots-tag':'noindex,nofollow','referrer-policy':'same-origin'}:{})}});}
 function renderPost(post,preview=false){
-  return pageShell(post.title,post.excerpt,'<article class="article cms-article">'+(preview?'<p class="callout">Administrator preview · '+escapeHTML(post.status)+'</p>':'')+'<p class="eyebrow">'+escapeHTML(post.category)+' · '+escapeHTML(dateText(post.publishedAt||post.updatedAt))+'</p><h1>'+escapeHTML(post.title)+'</h1>'+(post.excerpt?'<p class="article-deck">'+escapeHTML(post.excerpt)+'</p>':'')+'<div class="post-body">'+safeMarkdown(post.body)+'</div>'+(preview?'':'<section class="ad-placement" data-ad-placement="article" aria-label="Advertisement" hidden></section>')+(post.bibliography?'<section class="bibliography"><h2>Reference</h2><p>'+escapeHTML(post.bibliography).replace(/\n/g,'<br>')+'</p></section>':'')+(post.doi?'<p><a href="'+escapeHTML(post.doi)+'" rel="noopener noreferrer">Read the paper ↗</a></p>':'')+(post.tags.length?'<p class="post-tags">'+post.tags.map(tag=>'<span>'+escapeHTML(tag)+'</span>').join(' ')+'</p>':'')+'</article>',{path:'/posts/'+post.slug,noindex:preview});
+  return pageShell(post.title,post.excerpt,'<article class="article cms-article">'+(preview?'<p class="callout">Administrator preview · '+escapeHTML(post.status)+'</p>':'')+'<p class="eyebrow">'+escapeHTML(post.category)+' · '+escapeHTML(dateText(post.publishedAt||post.updatedAt))+'</p><h1>'+escapeHTML(post.title)+'</h1>'+(post.excerpt?'<p class="article-deck">'+escapeHTML(post.excerpt)+'</p>':'')+'<div class="post-body">'+(post.format==='html'?sanitizeRichHTML(post.body):safeMarkdown(post.body))+'</div>'+(preview?'':'<section class="ad-placement" data-ad-placement="article" aria-label="Advertisement" hidden></section>')+(post.bibliography?'<section class="bibliography"><h2>Reference</h2><p>'+escapeHTML(post.bibliography).replace(/\n/g,'<br>')+'</p></section>':'')+(post.doi?'<p><a href="'+escapeHTML(post.doi)+'" rel="noopener noreferrer">Read the paper ↗</a></p>':'')+(post.tags.length?'<p class="post-tags">'+post.tags.map(tag=>'<span>'+escapeHTML(tag)+'</span>').join(' ')+'</p>':'')+'</article>',{path:'/posts/'+post.slug,noindex:preview});
 }
-async function publicPosts(db){const results=await db.prepare('SELECT '+listColumns+' FROM posts WHERE status = ? ORDER BY published_at DESC,created_at DESC LIMIT 1000').bind('published').all();return (results.results||[]).map(mapPost);}
+async function publicPosts(db){return duePostList(db,mapPost);}
+function privatePreviewHTML(post){
+  let html=renderPost(post,true).replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi,'');
+  html=html.replace(/\b(src|href)=(["'])(?:https:\/\/youngskylark\.com)?\/media\/([0-9a-f-]{36})\2/g,(_,attribute,quote,id)=>attribute+'='+quote+SITE_ORIGIN+'/api/admin/media/'+id+'/file'+quote);
+  return html.replace('</head>','<script src="https://youngskylark.com/math-render.js" defer></script></head>');
+}
 async function handleAdmin(request,env,url){
   const session=await authenticate(request,env);
   if(url.pathname==='/admin'||url.pathname==='/admin/'||url.pathname==='/admin.html'){
-    if(request.method!=='GET'&&request.method!=='HEAD')fail(405,'Method not allowed.','method_not_allowed');
+    if(request.method!=='GET'&&request.method!=='HEAD')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');
     const response=await env.ASSETS.fetch(new Request(SITE_ORIGIN+'/admin',request));
     const headers=new Headers(response.headers);headers.set('cache-control','no-store');headers.set('x-robots-tag','noindex,nofollow');headers.set('x-frame-options','DENY');return new Response(response.body,{status:response.status,headers});
   }
-  if(url.pathname==='/api/admin/session'){if(request.method!=='GET')fail(405,'Method not allowed.','method_not_allowed');return json(session);}
+  if(url.pathname==='/api/admin/session'){if(request.method!=='GET')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');return json(session);}
+  if(url.pathname==='/api/admin/preview'&&request.method==='POST'){const data=await requestJSON(request,session),post=validatePost({...data,title:data.title||'미리보기',slug:data.slug||'preview',status:'draft'}),details=await preparePostDetails(database(env),{...data,status:'draft',body:post.body});return htmlResponse(privatePreviewHTML({...post,...details,id:'preview',tags:post.tags,updatedAt:new Date().toISOString()}),200,true);}
   const db=database(env),route=url.pathname.match(/^\/api\/admin\/posts(?:\/([0-9a-f-]{36})(?:\/(restore))?)?\/?$/);
   if(url.pathname.startsWith('/api/admin/preview/')){
-    if(request.method!=='GET')fail(405,'Method not allowed.','method_not_allowed');
-    const id=url.pathname.slice('/api/admin/preview/'.length);if(!/^[0-9a-f-]{36}$/.test(id))fail(404,'Post not found.','not_found');const post=await byId(db,id);if(!post)fail(404,'Post not found.','not_found');return htmlResponse(renderPost(post,true),200,true);
+    if(request.method!=='GET')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');
+    const id=url.pathname.slice('/api/admin/preview/'.length);if(!/^[0-9a-f-]{36}$/.test(id))fail(404,'게시글을 찾을 수 없습니다.','not_found');const post=await byId(db,id);if(!post)fail(404,'게시글을 찾을 수 없습니다.','not_found');return htmlResponse(privatePreviewHTML(post),200,true);
   }
-  if(!route)fail(404,'Endpoint not found.','not_found');
+  if(!route)fail(404,'요청한 기능을 찾을 수 없습니다.','not_found');
   const id=route[1],restore=!!route[2];
   if(request.method==='GET'&&!restore){
-    if(id){const post=await byId(db,id);if(!post)fail(404,'Post not found.','not_found');return json({post});}
-    const status=url.searchParams.get('status')||'all';if(!['all','draft','published','archived'].includes(status))fail(400,'Unsupported status.','invalid_status');
+    if(id){const post=await byId(db,id);if(!post)fail(404,'게시글을 찾을 수 없습니다.','not_found');return json({post});}
+    const status=url.searchParams.get('status')||'all';if(!['all','draft','published','archived'].includes(status))fail(400,'지원하지 않는 상태입니다.','invalid_status');
     const stmt=status==='all'?db.prepare('SELECT '+listColumns+' FROM posts ORDER BY updated_at DESC LIMIT 1000'):db.prepare('SELECT '+listColumns+' FROM posts WHERE status = ? ORDER BY updated_at DESC LIMIT 1000').bind(status);
-    return json({posts:(await stmt.all()).results.map(mapPost)});
+    return json({posts:await attachManyPostDetails(db,(await stmt.all()).results.map(mapPost))});
   }
   const allowed=(!id&&request.method==='POST')||(id&&!restore&&['PUT','DELETE'].includes(request.method))||(id&&restore&&request.method==='POST');
-  if(!allowed)fail(405,'Method not allowed.','method_not_allowed');
+  if(!allowed)fail(405,'허용되지 않은 요청입니다.','method_not_allowed');
   const data=await requestJSON(request,session);
   try{
     if(!id){
-      const post=validatePost(data),now=new Date().toISOString(),newId=crypto.randomUUID(),publishedAt=post.status==='published'?now:null;
-      await db.prepare('INSERT INTO posts (id,title,slug,excerpt,body,category,status,bibliography,doi,tags,version,created_at,updated_at,published_at) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?)')
-        .bind(newId,post.title,post.slug,post.excerpt,post.body,post.category,post.status,post.bibliography,post.doi,JSON.stringify(post.tags),now,now,publishedAt).run();
+      const post=validatePost(data),now=new Date().toISOString(),newId=crypto.randomUUID(),publishedAt=post.status==='published'?now:null,details=await preparePostDetails(db,{...data,status:post.status,body:post.body});
+      await db.batch([
+        db.prepare('INSERT INTO posts (id,title,slug,excerpt,body,category,status,bibliography,doi,tags,version,created_at,updated_at,published_at) VALUES (?,?,?,?,?,?,?,?,?,?,1,?,?,?)')
+          .bind(newId,post.title,post.slug,post.excerpt,details.body,post.category,post.status,post.bibliography,post.doi,JSON.stringify(post.tags),now,now,publishedAt),
+        detailUpsert(db,newId,details)
+      ]);
       return json({post:await byId(db,newId)},201);
     }
     return json({post:await changePost(db,id,data,{archive:request.method==='DELETE',restore})});
-  }catch(error){if(/UNIQUE constraint failed: posts.slug/.test(error.message||''))fail(409,'This URL slug is already in use. Choose another.','slug_conflict');throw error;}
+  }catch(error){if(/UNIQUE constraint failed: posts.slug/.test(error.message||''))fail(409,'같은 주소의 게시글이 이미 있습니다. 다른 주소를 입력해 주세요.','slug_conflict');throw error;}
 }
 function publicSiteSettings(env){
   const client=String(env.ADSENSE_CLIENT||'');
@@ -229,8 +244,7 @@ async function homepageResponse(request,env){
   try{
     const source=await response.clone().text();
     if(!source.includes(marker))return response;
-    const rows=await env.DB.prepare('SELECT '+listColumns+' FROM posts WHERE status = ? ORDER BY published_at DESC,created_at DESC LIMIT 3').bind('published').all();
-    const posts=(rows.results||[]).map(mapPost);
+    const posts=(await publicPosts(env.DB)).slice(0,3);
     if(!posts.length)return response;
     const cards=posts.map(post=>'<article class="article-card recent-post-card"><p class="eyebrow">'+escapeHTML(post.category)+' · '+escapeHTML(dateText(post.publishedAt))+'</p><h3><a href="/posts/'+escapeHTML(encodeURIComponent(post.slug))+'">'+escapeHTML(post.title)+'</a></h3><p>'+escapeHTML(post.excerpt)+'</p><a class="text-link" href="/posts/'+escapeHTML(encodeURIComponent(post.slug))+'">Read article ↗</a></article>').join('');
     const headers=new Headers(response.headers);
@@ -303,7 +317,7 @@ function normalizeViewPath(value){
     return pathname;
   }catch{return null;}
 }
-async function knownViewPath(path,env){
+async function knownViewPath(path,env,request){
   if(path==='/writing')return true;
   if(staticViewPaths.has(path)){
     const response=await env.ASSETS.fetch(new Request(SITE_ORIGIN+path,{method:'HEAD'}));
@@ -311,15 +325,15 @@ async function knownViewPath(path,env){
   }
   if(/^\/posts\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path)){
     if(!env.DB)return false;
-    const row=await env.DB.prepare('SELECT id FROM posts WHERE slug = ? AND status = ?').bind(path.slice(7),'published').first();
-    return !!row;
+    const post=await publicPostRecord(env.DB,path.slice(7),mapPost,{includeProtected:true});
+    return !!post&&!!request&&await canReadPost(request,post,env);
   }
   return false;
 }
 async function viewInput(request){
   if(request.headers.get('origin')!==SITE_ORIGIN)fail(403,'This request must come from youngskylark.com.','invalid_origin');
   const site=request.headers.get('sec-fetch-site');if(site&&site!=='same-origin')fail(403,'This request must come from the site.','invalid_origin');
-  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))fail(415,'Send JSON data.','unsupported_content_type');
+  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))fail(415,'JSON 형식으로 요청해 주세요.','unsupported_content_type');
   if(Number(request.headers.get('content-length')||0)>2048)fail(413,'The view request is too large.','request_too_large');
   const reader=request.body?.getReader(),chunks=[];let size=0;
   if(reader)while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>2048){await reader.cancel();fail(413,'The view request is too large.','request_too_large');}chunks.push(part.value);}
@@ -334,7 +348,7 @@ async function recordView(request,env){
   const ua=request.headers.get('user-agent')||'';
   if(!ua||/bot|crawler|spider|slurp|headless|preview|facebookexternalhit|lighthouse|monitor|curl|wget|python|httpclient|node|undici/i.test(ua))return json({recorded:false,reason:'excluded_client'});
   if(!env.DB||typeof env.DB.batch!=='function')fail(503,'Page view storage is not configured.','storage_not_configured');
-  if(!await knownViewPath(path,env))return json({recorded:false,reason:'excluded_path'});
+  if(!await knownViewPath(path,env,request))return json({recorded:false,reason:'excluded_path'});
   // The raw IP and user-agent are used in memory only, then discarded. Only a keyed,
   // time-bucketed digest is stored. No browser cookies or persistent visitor IDs are used.
   // VIEW_COUNT_SALT makes deduplication consistent between isolates; without it an
@@ -358,20 +372,24 @@ export default {
     try{url.pathname=decodeURIComponent(url.pathname).replace(/\/{2,}/g,'/');}catch{return json({error:'The URL is invalid.',code:'invalid_url'},400);}
     const admin=/^\/admin(?:\.html)?(?:\/|$)/.test(url.pathname)||/^\/api\/admin(?:\/|$)/.test(url.pathname);
     try{
-      if(admin)return await handleAdmin(request,env,url);
+      const featureContext={getPublicPost:(slug,options)=>publicPostRecord(database(env),slug,mapPost,options),renderPost,authenticate:(req)=>authenticate(req,env),readAdminJSON:requestJSON,verifyPassword:verifyPostPassword};
+      const feature=await handlePublicFeatures(request,env,url,featureContext);if(feature)return feature;
+      if(admin){const extra=await adminExtraRoutes(request,env,url,{...featureContext,json,kstDay});if(extra)return extra;return await handleAdmin(request,env,url);}
+      if(url.pathname.startsWith('/media/'))return await publicMedia(request,env,url,mapPost,canReadPost);
       if(url.pathname.startsWith('/admin/'))fail(404,'Page not found.','not_found');
       
       if(url.pathname==='/api/views'){
-        if(request.method!=='POST')fail(405,'Method not allowed.','method_not_allowed');
+        if(request.method!=='POST')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');
         return await recordView(request,env);
       }
       if(url.pathname==='/api/widgets'){
-        if(request.method!=='GET')fail(405,'Method not allowed.','method_not_allowed');
+        if(request.method!=='GET')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');
         const [views,exchange]=await Promise.all([viewTotals(env),latestExchange()]);
         return json({views,exchange});
       }
-      if(!['GET','HEAD'].includes(request.method))fail(405,'Method not allowed.','method_not_allowed');
-      if(url.pathname==='/api/site-settings'){if(request.method!=='GET')fail(405,'Method not allowed.','method_not_allowed');return json(publicSiteSettings(env));}
+      if(!['GET','HEAD'].includes(request.method))fail(405,'허용되지 않은 요청입니다.','method_not_allowed');
+      if(url.pathname==='/api/search'){if(request.method!=='GET')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');return json({results:await searchSite(request,env,url,mapPost)});}
+      if(url.pathname==='/api/site-settings'){if(request.method!=='GET')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');return json(publicSiteSettings(env));}
       if(url.pathname==='/'||url.pathname==='/index.html')return homepageResponse(request,env);
       if(url.pathname==='/writing'||url.pathname==='/writing/'){
         const posts=await publicPosts(database(env));
@@ -380,24 +398,31 @@ export default {
       }
       if(url.pathname.startsWith('/posts/')){
         const slug=url.pathname.slice(7).replace(/\/$/,'');
-        if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))fail(404,'Post not found.','not_found');
-        const post=mapPost(await database(env).prepare('SELECT '+allColumns+' FROM posts WHERE slug = ? AND status = ?').bind(slug,'published').first());
-        if(!post)fail(404,'Post not found.','not_found');
+        if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))fail(404,'게시글을 찾을 수 없습니다.','not_found');
+        const post=await publicPostRecord(database(env),slug,mapPost,{includeProtected:true});
+        if(!post)fail(404,'게시글을 찾을 수 없습니다.','not_found');
+        if(!await canReadPost(request,post,env))fail(403,'이 글에 접근할 수 없습니다.','post_access_required');
         return htmlResponse(renderPost(post));
       }
       if(url.pathname==='/api/posts'){
         const posts=await publicPosts(database(env));
         return new Response(JSON.stringify({posts:posts.map(({status,...post})=>post)}),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
       }
+      if(url.pathname==='/feed.xml'||url.pathname==='/rss.xml'){
+        const posts=(await publicPosts(database(env))).filter(post=>post.settings.allowSearch).slice(0,50);
+        const items=posts.map(post=>'<item><title>'+xml(post.title)+'</title><link>'+xml(SITE_ORIGIN+'/posts/'+post.slug)+'</link><guid>'+xml(SITE_ORIGIN+'/posts/'+post.slug)+'</guid><description>'+xml(post.excerpt||'')+'</description><pubDate>'+xml(new Date(post.publishedAt||post.createdAt).toUTCString())+'</pubDate></item>').join('');
+        return new Response('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>YoungSkylark</title><link>'+SITE_ORIGIN+'</link><description>Research notes and writing</description>'+items+'</channel></rss>',{headers:{'content-type':'application/rss+xml; charset=utf-8','cache-control':'public,max-age=0,must-revalidate'}});
+      }
       if(url.pathname==='/sitemap.xml'){
-        const paths=['/','/research','/writing','/tools','/percentage','/word-counter','/number-summary','/mean-vs-median','/about','/privacy'],posts=env.DB?await publicPosts(env.DB):[];
+        const paths=['/','/research','/writing','/tools','/percentage','/word-counter','/number-summary','/mean-vs-median','/about','/privacy'],posts=env.DB?(await publicPosts(env.DB)).filter(post=>post.settings.allowSearch):[];
         const body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+paths.map(path=>'<url><loc>'+xml(SITE_ORIGIN+path)+'</loc></url>').join('')+posts.map(post=>'<url><loc>'+xml(SITE_ORIGIN+'/posts/'+post.slug)+'</loc><lastmod>'+xml(post.updatedAt)+'</lastmod></url>').join('')+'</urlset>';
         return new Response(body,{headers:{'content-type':'application/xml; charset=utf-8','cache-control':'public, max-age=0, must-revalidate'}});
       }
       return env.ASSETS.fetch(request);
     }catch(error){
-      const status=error instanceof HttpError?error.status:500,code=error instanceof HttpError?error.code:'internal_error';
-      const message=error instanceof HttpError?error.message:'The request could not be completed. Please try again.';
+      const known=error instanceof HttpError||(Number.isInteger(error.status)&&error.status>=400&&error.status<600);
+      const status=known?error.status:500,code=known?(error.code||'request_error'):'internal_error';
+      const message=known?error.message:'요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.';
       if(admin||url.pathname.startsWith('/api/'))return json({error:message,code},status);
       return htmlResponse(pageShell(status===404?'Page not found':'Temporarily unavailable',message,'<section class="article"><h1>'+(status===404?'Page not found':'Temporarily unavailable')+'</h1><p>'+escapeHTML(message)+'</p><a class="btn" href="/">Return home</a></section>',{noindex:true}),status,true);
     }

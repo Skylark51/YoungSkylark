@@ -28,3 +28,9 @@ CREATE TABLE IF NOT EXISTS view_dedup (
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS view_dedup_expiry ON view_dedup(expires_at);
+
+CREATE TABLE IF NOT EXISTS post_settings(post_id TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,settings_json TEXT NOT NULL DEFAULT '{}',format TEXT NOT NULL DEFAULT 'markdown' CHECK(format IN ('markdown','html')),password_hash TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS cms_categories(id TEXT PRIMARY KEY,name TEXT NOT NULL,slug TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS cms_templates(id TEXT PRIMARY KEY,name TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',format TEXT NOT NULL DEFAULT 'markdown' CHECK(format IN ('markdown','html')));
+CREATE TABLE IF NOT EXISTS cms_settings(id TEXT PRIMARY KEY,value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cms_media(id TEXT PRIMARY KEY,name TEXT NOT NULL,mime TEXT NOT NULL,size INTEGER NOT NULL CHECK(size BETWEEN 1 AND 1048576),data BLOB NOT NULL,created_at TEXT NOT NULL);

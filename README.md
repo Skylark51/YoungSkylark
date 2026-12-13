@@ -33,3 +33,11 @@ site-widgets.js adds filtered page-view totals, New York and Seoul clocks, and a
 Publications use Times New Roman with per-paper summaries, underlined author identity, and linked publication navigation.
 
 The Views widget includes a daily cumulative SVG chart with a date selector. The most recent 30 KST days retain the all-time cumulative baseline, with zero-view days carried forward. A first-day history has one honest data point. The research publication navigation is pinned above utility widgets. Research descriptions and post prose use justified alignment.
+
+## Korean publishing workspace
+
+The administrator UI is Korean and supports rich HTML, Markdown, and HTML source modes. Rich HTML is sanitized on both client and server. Keep purify.min.js pinned to its official distribution. New D1 tables in cms-schema.sql and cms-public-schema.sql provide post settings, categories, templates, media, comments, reactions, reader access, and short-lived request counters. Apply both schemas before deploying. Uploaded files are capped at 1 MiB and served only when an eligible article references them. Administrator previews fetch private files into temporary browser blob URLs and use an opaque sandbox with scripts allowed only for the pinned math renderer.
+
+Public, private, password, neighbor, and mutual-reader access are enforced server-side. Passwords use PBKDF2 verifiers; reader codes are one-time displayed and stored only as hashes. Scheduled posts become eligible according to their UTC timestamp when requested; no recurring automation is installed. Public indexes, search, feeds, and media enforce access and scheduling. Google Search Console and AdSense account setup remain blocked on the owner’s Google login.
+
+The owner’s six actual TOC graphics appear beside publication summaries, with 2025 JIF source links. The mistaken sidebar publication navigation was removed. Public site search is placed at the top of the right sidebar. Public GitHub links were removed.
