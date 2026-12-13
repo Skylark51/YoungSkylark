@@ -23,7 +23,7 @@ async function signingKeys(issuer,kid){
   const now=Date.now(),cached=jwksCache.get(issuer);
   if(cached&&cached.expires>now&&cached.keys.some(k=>k.kid===kid))return cached.keys;
   if(cached&&cached.lastFetch>now-30000)fail(401,'Please sign in again.','invalid_session');
-  const response=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'error'});
+  const response=await fetch(issuer+'/cdn-cgi/access/certs',{redirect:'manual'});
   if(!response.ok)fail(503,'The sign-in service is temporarily unavailable.','auth_unavailable');
   const data=await response.json();
   if(!Array.isArray(data.keys)||data.keys.length>20)fail(503,'The sign-in service returned invalid signing keys.','auth_unavailable');

@@ -11,7 +11,7 @@ const keyPair = await webcrypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',mod
 const jwk = await webcrypto.subtle.exportKey('jwk',keyPair.publicKey);jwk.kid='test-key';jwk.alg='RS256';jwk.use='sig';
 const issuer='https://youngskylark-test.cloudflareaccess.com',aud='a'.repeat(64),email='lys112768@gmail.com';
 let keyFetches=0;
-const context={crypto:webcrypto,URL,Request,Response,Headers,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,atob,btoa,console,fetch:async url=>{keyFetches++;assert.equal(url,issuer+'/cdn-cgi/access/certs');return Response.json({keys:[jwk]});}};
+const context={crypto:webcrypto,URL,Request,Response,Headers,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,atob,btoa,console,fetch:async (url,options)=>{keyFetches++;assert.equal(url,issuer+'/cdn-cgi/access/certs');assert.equal(options.redirect,'manual');return Response.json({keys:[jwk]});}};
 vm.createContext(context);
 vm.runInContext(templateSource.replace('export const renderSite','globalThis.renderSite'),context);
 vm.runInContext(workerSource.replace(/^import \{ renderSite \} from '\.\/site-template\.js';\n/,'').replace(/export default /,'globalThis.worker = ').replace(/export (async )?function /g,'$1function ')+'\nglobalThis.helpers={safeMarkdown,validatePost};',context);
