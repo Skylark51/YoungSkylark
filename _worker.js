@@ -36,22 +36,44 @@ export async function authenticate(request,env){
   if(new URL(request.url).origin!==SITE_ORIGIN)fail(403,'Administrator access is available on youngskylark.com only.','wrong_host');
   const raw=request.headers.get('Cf-Access-Jwt-Assertion');
   if(!raw||raw.length>16384)fail(401,'Sign in through Cloudflare Access to continue.','sign_in_required');
-  let payload;
+  let payload,phase='parse_parts';
   try{
     const pieces=raw.split('.');
     if(pieces.length!==3)throw new Error('Invalid JWT');
-    const header=jwtJSON(pieces[0]);payload=jwtJSON(pieces[1]);
+    phase='parse_header';
+    const header=jwtJSON(pieces[0]);
+    if(!header||typeof header!=='object'||Array.isArray(header))throw new Error('Invalid header');
+    phase='parse_payload';
+    payload=jwtJSON(pieces[1]);
+    if(!payload||typeof payload!=='object'||Array.isArray(payload))throw new Error('Invalid payload');
+    phase='header_algorithm';
     if(header.alg!=='RS256'||typeof header.kid!=='string'||header.kid.length>200||header.crit)throw new Error('Invalid algorithm');
     const now=Math.floor(Date.now()/1000),aud=Array.isArray(payload.aud)?payload.aud:[payload.aud];
-    if(payload.iss!==issuer||!aud.includes(env.ACCESS_AUD)||typeof payload.exp!=='number'||payload.exp<=now||!Number.isFinite(payload.exp)||(payload.nbf!==undefined&&(typeof payload.nbf!=='number'||payload.nbf>now||!Number.isFinite(payload.nbf))))throw new Error('Invalid claims');
+    phase='claims_issuer';
+    if(payload.iss!==issuer)throw new Error('Issuer mismatch');
+    phase='claims_audience';
+    if(!aud.includes(env.ACCESS_AUD))throw new Error('Audience mismatch');
+    phase='claims_expiry';
+    if(typeof payload.exp!=='number'||payload.exp<=now||!Number.isFinite(payload.exp))throw new Error('Invalid expiry');
+    phase='claims_not_before';
+    if(payload.nbf!==undefined&&(typeof payload.nbf!=='number'||payload.nbf>now||!Number.isFinite(payload.nbf)))throw new Error('Invalid not-before');
+    phase='signature_key_fetch';
     const keys=await signingKeys(issuer,header.kid),jwk=keys.find(k=>k.kid===header.kid);
+    phase='signature_key_match';
     if(!jwk)throw new Error('Unknown key');
+    phase='signature_key_import';
     const key=await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+    phase='signature_verify';
     if(!await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,unbase64url(pieces[2]),new TextEncoder().encode(pieces[0]+'.'+pieces[1])))throw new Error('Invalid signature');
     // Access asserts this identity after its configured login policy. Cloudflare Access does not
     // normally supply an email_verified claim. An explicitly false claim is rejected.
-    if(typeof payload.email!=='string'||payload.email_verified===false||payload.email.trim().toLowerCase()!==env.ADMIN_EMAIL.trim().toLowerCase())fail(403,'This account is not allowed to edit the site.','not_an_administrator');
-  }catch(error){if(error instanceof HttpError)throw error;fail(401,'Your session could not be verified. Please sign in again.','invalid_session');}
+    phase='email_allowlist';
+    if(typeof payload.email!=='string'||payload.email_verified===false||payload.email.trim().toLowerCase()!==env.ADMIN_EMAIL.trim().toLowerCase())fail(403,'This account is not allowed to edit the site (email_allowlist).','not_an_administrator');
+  }catch(error){
+    if(error instanceof HttpError)throw error;
+    // Fixed diagnostic names contain no claim values, tokens, identities, or credentials.
+    fail(401,'Your session could not be verified ('+phase+'). Please sign in again.','invalid_session_'+phase);
+  }
   const csrfToken=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw+'\n'+SITE_ORIGIN+'\nYoungSkylark CMS'))));
   return {email:payload.email,csrfToken};
 }

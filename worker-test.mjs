@@ -38,6 +38,10 @@ assert.equal((await call('/api/admin/session',{jwtOverride:await token({nbf:null
 assert.equal((await call('/api/admin/session',{jwtOverride:await token({nbf:'0'})})).status,401);
 const impostor=await webcrypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 assert.equal((await call('/api/admin/session',{jwtOverride:await token({},impostor.privateKey)})).status,401);
+var diagnosticResponse=await call('/api/admin/session',{jwtOverride:'not-a-jwt'});assert.equal((await diagnosticResponse.json()).code,'invalid_session_parse_parts');
+for(const [override,code] of [[{iss:'https://attacker.example'},'claims_issuer'],[{aud:['b'.repeat(64)]},'claims_audience'],[{exp:1},'claims_expiry'],[{nbf:Math.floor(Date.now()/1000)+600},'claims_not_before']]){var diagnosticResponse=await call('/api/admin/session',{jwtOverride:await token(override)});const diagnostic=await diagnosticResponse.json();assert.equal(diagnostic.code,'invalid_session_'+code);assert.ok(!diagnostic.error.includes('attacker.example'));assert.ok(!diagnostic.error.includes(email));}
+var diagnosticResponse=await call('/api/admin/session',{jwtOverride:await token({},impostor.privateKey)});assert.equal((await diagnosticResponse.json()).code,'invalid_session_signature_verify');
+
 let response=await call('/api/admin/session');assert.equal(response.status,200);const session=await response.json();assert.equal(session.email,email);csrf=session.csrfToken;assert.ok(csrf.length>40);
 assert.equal((await call('/admin')).status,200);
 assert.equal((await call('/ad%6din.html',{jwtOverride:''})).status,401);
