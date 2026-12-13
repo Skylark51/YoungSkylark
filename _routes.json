@@ -14,6 +14,7 @@
     "/portrait.jpg",
     "/robots.txt",
     "/admin.css",
-    "/admin.js"
+    "/admin.js",
+    "/site-widgets.js"
   ]
 }

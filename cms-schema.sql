@@ -17,3 +17,14 @@ CREATE TABLE IF NOT EXISTS posts (
 );
 CREATE INDEX IF NOT EXISTS posts_publication_order ON posts(status, published_at DESC);
 CREATE INDEX IF NOT EXISTS posts_category ON posts(category, status);
+
+-- Aggregate page views by Asia/Seoul calendar date. No raw IPs or user agents are stored.
+CREATE TABLE IF NOT EXISTS view_counts (
+  day_kst TEXT PRIMARY KEY,
+  views INTEGER NOT NULL DEFAULT 0 CHECK(views >= 0)
+);
+CREATE TABLE IF NOT EXISTS view_dedup (
+  fingerprint TEXT PRIMARY KEY,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS view_dedup_expiry ON view_dedup(expires_at);

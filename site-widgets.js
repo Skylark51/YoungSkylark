@@ -1,0 +1,218 @@
+(function () {
+  'use strict';
+  const path = window.location.pathname;
+  if (/^\/(?:admin(?:\.html)?(?:\/|$)|api(?:\/|$)|cdn-cgi(?:\/|$))/.test(path)) return;
+  if (document.documentElement.dataset.youngskylarkWidgets === 'ready') return;
+  document.documentElement.dataset.youngskylarkWidgets = 'ready';
+
+  const numberFormat = new Intl.NumberFormat('en-US');
+  const rateFormat = new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const clockFormatters = {
+    newYork: {
+      time: new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', hour12: true, timeZoneName: 'short' }),
+      date: new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric' })
+    },
+    seoul: {
+      time: new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: true, timeZoneName: 'short' }),
+      date: new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Seoul', weekday: 'short', month: 'short', day: 'numeric' })
+    }
+  };
+  const targets = [];
+  let clockTimer = null;
+  let dataRequest = null;
+  let lastRefresh = 0;
+
+  function element(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function heading(text) {
+    return element('h2', 'widget-heading', text);
+  }
+  function makeWidgets() {
+    const stack = element('div', 'widget-stack');
+    const views = element('section', 'live-widget widget-views');
+    views.setAttribute('aria-label', 'Page views');
+    views.append(heading('Views'));
+    const viewGrid = element('div', 'widget-view-grid');
+    const todayGroup = element('div', 'widget-view-item');
+    const today = element('strong', 'widget-value', '—');
+    todayGroup.append(today, element('span', 'widget-label', 'Today (KST)'));
+    const totalGroup = element('div', 'widget-view-item');
+    const total = element('strong', 'widget-value', '—');
+    totalGroup.append(total, element('span', 'widget-label', 'Total'));
+    viewGrid.append(todayGroup, totalGroup);
+    views.append(viewGrid, element('p', 'widget-source', 'Filtered page views · since launch.'));
+
+    const clock = element('section', 'live-widget widget-clocks');
+    clock.setAttribute('aria-label', 'Current local times');
+    clock.setAttribute('aria-live', 'off');
+    clock.append(heading('Local time'));
+    const clockTargets = {};
+    [
+      ['newYork', 'New York · ET'],
+      ['seoul', 'Seoul · KST']
+    ].forEach(([key, label]) => {
+      const row = element('div', 'widget-clock-row');
+      const labelNode = element('span', 'widget-clock-place', label);
+      const time = element('time', 'widget-clock-time', '—');
+      const date = element('span', 'widget-clock-date', '—');
+      const reading = element('span', 'widget-clock-reading');
+      reading.append(time, date);
+      row.append(labelNode, reading);
+      clock.append(row);
+      clockTargets[key] = { time, date };
+    });
+
+    const exchange = element('section', 'live-widget widget-exchange');
+    exchange.setAttribute('aria-label', 'US dollar to Korean won reference exchange rate');
+    exchange.append(heading('USD / KRW'));
+    const rate = element('p', 'widget-fx-rate', '1 USD = — KRW');
+    const source = element('p', 'widget-source', 'Reference rate unavailable.');
+    exchange.append(rate, source);
+    stack.append(views, clock, exchange);
+    targets.push({ today, total, clock: clockTargets, rate, source });
+    return stack;
+  }
+
+  function install() {
+    document.querySelectorAll('.right-rail').forEach(rail => rail.prepend(makeWidgets()));
+    const mobile = element('details', 'widget-mobile');
+    const summary = element('summary', '', 'Live widgets');
+    mobile.append(summary, makeWidgets());
+    const mobileToc = document.querySelector('.mobile-toc');
+    const topbar = document.querySelector('.topbar') || document.querySelector('header');
+    if (mobileToc) mobileToc.insertAdjacentElement('afterend', mobile);
+    else if (topbar) topbar.insertAdjacentElement('afterend', mobile);
+    else document.body.prepend(mobile);
+    if (!document.querySelector('.right-rail')) mobile.classList.add('widget-mobile-only');
+    updateClocks();
+    scheduleClock();
+    loadData(true);
+    document.addEventListener('visibilitychange', () => {
+      if (clockTimer !== null) { clearTimeout(clockTimer); clockTimer = null; }
+      if (!document.hidden) {
+        updateClocks();
+        scheduleClock();
+        if (Date.now() - lastRefresh > 300000) loadData(false);
+      }
+    });
+  }
+
+  function updateClocks() {
+    const now = new Date();
+    targets.forEach(target => {
+      Object.entries(clockFormatters).forEach(([key, formatter]) => {
+        target.clock[key].time.textContent = formatter.time.format(now);
+        target.clock[key].time.dateTime = now.toISOString();
+        target.clock[key].date.textContent = formatter.date.format(now);
+      });
+    });
+  }
+
+  function scheduleClock() {
+    if (document.hidden) return;
+    clockTimer = setTimeout(() => {
+      clockTimer = null;
+      updateClocks();
+      scheduleClock();
+    }, 60000 - (Date.now() % 60000) + 30);
+  }
+
+  async function request(url, options) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 8000);
+    try {
+      return await fetch(url, { credentials: 'omit', cache: 'no-store', ...options, signal: controller.signal });
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function registerView() {
+    const key = 'youngskylark:view:' + path;
+    const now = Date.now();
+    try {
+      const previous = Number(sessionStorage.getItem(key));
+      if (Number.isFinite(previous) && previous > 0 && now >= previous && now - previous < 30000) return;
+    } catch (_) {
+      // Storage can be disabled. A page view can still be counted.
+    }
+    try {
+      const response = await request('/api/views', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ path }),
+        keepalive: true
+      });
+      if (response.ok) {
+        try { sessionStorage.setItem(key, String(now)); } catch (_) { /* Optional duplicate suppression. */ }
+      }
+    } catch (_) {
+      // A counter error must never interrupt the page.
+    }
+  }
+
+  function validCount(value) {
+    return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  }
+
+  function renderData(data) {
+    const views = data && data.views;
+    const exchange = data && data.exchange;
+    const viewsValid = views && validCount(views.today) && validCount(views.total);
+    const exchangeValid = exchange && exchange.base === 'USD' && exchange.quote === 'KRW' &&
+      typeof exchange.rate === 'number' && Number.isFinite(exchange.rate) && exchange.rate > 0;
+    targets.forEach(target => {
+      target.today.textContent = viewsValid ? numberFormat.format(views.today) : '—';
+      target.total.textContent = viewsValid ? numberFormat.format(views.total) : '—';
+      target.rate.textContent = exchangeValid ? '1 USD = ' + rateFormat.format(exchange.rate) + ' KRW' : '1 USD = — KRW';
+      target.source.replaceChildren();
+      if (!exchangeValid) {
+        target.source.textContent = 'Reference rate unavailable.';
+        return;
+      }
+      let referenceDate = '';
+      if (typeof exchange.date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(exchange.date)) referenceDate = exchange.date;
+      target.source.append(document.createTextNode('Reference rate' + (referenceDate ? ' · ' + referenceDate : '') + '. '));
+      let sourceUrl;
+      try {
+        sourceUrl = new URL(exchange.sourceUrl);
+        if (sourceUrl.protocol !== 'https:') sourceUrl = null;
+      } catch (_) { sourceUrl = null; }
+      const sourceLabel = typeof exchange.source === 'string' && exchange.source.trim() ? exchange.source.trim() : 'Source';
+      if (sourceUrl) {
+        const link = element('a', '', sourceLabel);
+        link.href = sourceUrl.href;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        target.source.append(link);
+      } else {
+        target.source.append(document.createTextNode(sourceLabel));
+      }
+    });
+  }
+
+  function loadData(countView) {
+    if (dataRequest) return dataRequest;
+    dataRequest = (async () => {
+      if (countView) await registerView();
+      try {
+        const response = await request('/api/widgets', { headers: { 'Accept': 'application/json' } });
+        if (!response.ok || !(response.headers.get('content-type') || '').includes('application/json')) throw new Error('Widget data unavailable');
+        const data = await response.json();
+        renderData(data);
+        lastRefresh = Date.now();
+      } catch (_) {
+        renderData(null);
+        lastRefresh = Date.now();
+      }
+    })().finally(() => { dataRequest = null; });
+    return dataRequest;
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install, { once: true });
+  else install();
+})();

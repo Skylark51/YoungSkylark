@@ -10,15 +10,15 @@ const schema = await readFile(new URL('./cms-schema.sql',import.meta.url),'utf8'
 const keyPair = await webcrypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 const jwk = await webcrypto.subtle.exportKey('jwk',keyPair.publicKey);jwk.kid='test-key';jwk.alg='RS256';jwk.use='sig';
 const issuer='https://youngskylark-test.cloudflareaccess.com',aud='a'.repeat(64),email='lys112768@gmail.com';
-let keyFetches=0;
-const context={crypto:webcrypto,URL,Request,Response,Headers,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,atob,btoa,console,fetch:async (url,options)=>{keyFetches++;assert.equal(url,issuer+'/cdn-cgi/access/certs');assert.equal(options.redirect,'manual');return Response.json({keys:[jwk]});}};
+let keyFetches=0,fxFetches=0,fxMode='success';
+const context={AbortController,setTimeout,clearTimeout,crypto:webcrypto,URL,Request,Response,Headers,TextEncoder,TextDecoder,Uint8Array,ArrayBuffer,atob,btoa,console,fetch:async (url,options)=>{if(url==='https://api.frankfurter.dev/v1/latest?from=USD&to=KRW'){fxFetches++;assert.equal(options.redirect,'manual');if(fxMode==='failure')throw new Error('Upstream unavailable');return Response.json({amount:1,base:'USD',date:'2026-12-11',rates:{KRW:fxMode==='invalid'?-5:1325.5}});}keyFetches++;assert.equal(url,issuer+'/cdn-cgi/access/certs');assert.equal(options.redirect,'manual');return Response.json({keys:[jwk]});}};
 vm.createContext(context);
 vm.runInContext(templateSource.replace('export const renderSite','globalThis.renderSite'),context);
-vm.runInContext(workerSource.replace(/^import \{ renderSite \} from '\.\/site-template\.js';\n/,'').replace(/export default /,'globalThis.worker = ').replace(/export (async )?function /g,'$1function ')+'\nglobalThis.helpers={safeMarkdown,validatePost};',context);
+vm.runInContext(workerSource.replace(/^import \{ renderSite \} from '\.\/site-template\.js';\n/,'').replace(/export default /,'globalThis.worker = ').replace(/export (async )?function /g,'$1function ')+'\nglobalThis.helpers={safeMarkdown,validatePost,kstDay};',context);
 const worker=context.worker;
 const sqlite=new DatabaseSync(':memory:');sqlite.exec(schema);
-const db={prepare(sql){return{bind(...values){return statement(sql,values);},...statement(sql,[])}}};
-function statement(sql,args){return{bind(...values){return statement(sql,values);},async first(){return sqlite.prepare(sql).get(...args)||null;},async all(){return{results:sqlite.prepare(sql).all(...args)};},async run(){const result=sqlite.prepare(sql).run(...args);return{meta:{changes:Number(result.changes)}};}};}
+const db={prepare(sql){return{bind(...values){return statement(sql,values);},...statement(sql,[])}},async batch(statements){sqlite.exec('BEGIN');try{const result=statements.map(stmt=>{const value=sqlite.prepare(stmt.sql).run(...stmt.args);return{meta:{changes:Number(value.changes)}};});sqlite.exec('COMMIT');return result;}catch(error){sqlite.exec('ROLLBACK');throw error;}}};
+function statement(sql,args){return{sql,args,bind(...values){return statement(sql,values);},async first(){return sqlite.prepare(sql).get(...args)||null;},async all(){return{results:sqlite.prepare(sql).all(...args)};},async run(){const result=sqlite.prepare(sql).run(...args);return{meta:{changes:Number(result.changes)}};}};}
 const env={ACCESS_TEAM_DOMAIN:issuer,ACCESS_AUD:aud,ADMIN_EMAIL:email,DB:db,ASSETS:{fetch:async request=>new Response('asset:'+new URL(request.url).pathname)}};
 function encoded(value){return Buffer.from(typeof value==='string'?value:JSON.stringify(value)).toString('base64url');}
 async function token(overrides={},privateKey=keyPair.privateKey){const now=Math.floor(Date.now()/1000),head=encoded({alg:'RS256',kid:'test-key',typ:'JWT'}),body=encoded({iss:issuer,aud:[aud],exp:now+600,nbf:now-1,email,...overrides});return head+'.'+body+'.'+Buffer.from(await webcrypto.subtle.sign('RSASSA-PKCS1-v1_5',privateKey,new TextEncoder().encode(head+'.'+body))).toString('base64url');}
@@ -90,6 +90,33 @@ assert.equal((html.match(/recent-post-card/g)||[]).length,3);assert.ok(html.incl
 response=await worker.fetch(new Request('https://youngskylark.com/index.html'),homeEnv);assert.equal((await response.text()).match(/recent-post-card/g).length,3);
 response=await worker.fetch(new Request('https://youngskylark.com/'),{...homeEnv,DB:{prepare(){throw new Error('Database unavailable');}}});assert.equal(response.status,200);assert.equal(await response.text(),homeSource);
 response=await worker.fetch(new Request('https://youngskylark.com/'),{...homeEnv,DB:null});assert.equal(await response.text(),homeSource);
+
+
+const viewAsset=async request=>new Response('<!doctype html><title>Known page</title>',{headers:{'content-type':'text/html; charset=utf-8'}});
+const viewEnv={...env,VIEW_COUNT_SALT:'test-only-view-hash-key-not-a-production-secret',ASSETS:{fetch:viewAsset}};
+async function viewCall(page,{origin='https://youngskylark.com',ua='Mozilla/5.0 Chrome/120.0',ip='203.0.113.10',host='https://youngskylark.com',contentType='application/json',site='same-origin'}={}){
+ return worker.fetch(new Request(host+'/api/views',{method:'POST',headers:{origin,'content-type':contentType,'sec-fetch-site':site,'user-agent':ua,'CF-Connecting-IP':ip},body:JSON.stringify({path:page})}),viewEnv);
+}
+assert.equal(context.helpers.kstDay(Date.parse('2026-12-13T14:59:59Z')),'2026-12-13');
+assert.equal(context.helpers.kstDay(Date.parse('2026-12-13T15:00:00Z')),'2026-12-14');
+response=await worker.fetch(new Request('https://youngskylark.com/api/widgets'),viewEnv);let widgets=await response.json();assert.equal(response.status,200);assert.equal(response.headers.get('cache-control'),'no-store');assert.equal(widgets.views.today,0);assert.equal(widgets.views.total,0);assert.equal(widgets.exchange.rate,1325.5);assert.equal(widgets.exchange.base,'USD');assert.equal(widgets.exchange.quote,'KRW');assert.equal(widgets.exchange.date,'2026-12-11');assert.equal(fxFetches,1);
+await worker.fetch(new Request('https://youngskylark.com/api/widgets'),viewEnv);assert.equal(fxFetches,1);
+assert.equal((await viewCall('/',{origin:'https://attacker.example'})).status,403);assert.equal((await viewCall('/',{site:'cross-site'})).status,403);assert.equal((await viewCall('/',{host:'https://youngskylark.pages.dev'})).status,403);assert.equal((await viewCall('/',{contentType:'text/plain'})).status,415);
+assert.equal((await(await viewCall('/')).json()).recorded,true);assert.equal((await(await viewCall('/')).json()).recorded,false);assert.equal((await(await viewCall('/index.html')).json()).recorded,false);
+assert.equal((await(await viewCall('/tools')).json()).recorded,true);assert.equal((await(await viewCall('/',{ip:'203.0.113.11'})).json()).recorded,true);
+assert.equal((await(await viewCall('/posts/seed-5')).json()).recorded,true);
+for(const page of ['/admin','/admin.html','/api/posts','/styles.css','/not-a-real-page','/posts/test-research','/posts/seed-0','/posts/seed-1','https://attacker.example/','//attacker.example/'])assert.equal((await(await viewCall(page)).json()).recorded,false);
+assert.equal((await(await viewCall('/about',{ua:'Googlebot/2.1'})).json()).recorded,false);
+response=await worker.fetch(new Request('https://youngskylark.com/api/views'),viewEnv);assert.equal(response.status,405);
+response=await worker.fetch(new Request('https://youngskylark.com/api/widgets'),viewEnv);widgets=await response.json();assert.equal(widgets.views.today,4);assert.equal(widgets.views.total,4);
+const storedFingerprints=JSON.stringify(sqlite.prepare('SELECT * FROM view_dedup').all());assert.ok(!storedFingerprints.includes('203.0.113'));assert.ok(!storedFingerprints.includes('Mozilla'));assert.ok(!storedFingerprints.includes('/tools'));
+sqlite.prepare('INSERT INTO view_counts(day_kst,views) VALUES(?,?)').run('1900-01-01',5);
+response=await worker.fetch(new Request('https://youngskylark.com/api/widgets'),viewEnv);widgets=await response.json();assert.equal(widgets.views.today,4);assert.equal(widgets.views.total,9);
+const unavailableView=await worker.fetch(new Request('https://youngskylark.com/api/widgets'),{...viewEnv,DB:null});const unavailableData=await unavailableView.json();assert.equal(unavailableData.views.today,null);assert.equal(unavailableData.views.total,null);
+vm.runInContext('exchangeCache={data:null,expires:0};',context);fxMode='failure';
+response=await worker.fetch(new Request('https://youngskylark.com/api/widgets'),viewEnv);widgets=await response.json();assert.equal(widgets.exchange.rate,null);assert.equal(widgets.exchange.date,null);assert.equal(widgets.views.today,4);
+vm.runInContext('exchangeCache={data:null,expires:0};',context);fxMode='invalid';
+response=await worker.fetch(new Request('https://youngskylark.com/api/widgets'),viewEnv);widgets=await response.json();assert.equal(widgets.exchange.rate,null);
 
 sqlite.close();
 console.log('Passed CMS checks for authentication, CSRF, host restrictions, CRUD, version conflicts, archive/restore, draft isolation, sitemap, safe rendering, and static assets.');

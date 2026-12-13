@@ -241,6 +241,101 @@ async function homepageResponse(request,env){
   }catch{return response;}
 }
 
+
+const FX_API='https://api.frankfurter.dev/v1/latest?from=USD&to=KRW';
+const FX_SOURCE='Frankfurter daily reference rate';
+const FX_SOURCE_URL='https://frankfurter.dev/v1/';
+let exchangeCache={data:null,expires:0},exchangePending=null,viewHashSecret=null;
+function kstDay(milliseconds=Date.now()){return new Date(milliseconds+9*60*60*1000).toISOString().slice(0,10);}
+function emptyExchange(){return {rate:null,base:'USD',quote:'KRW',date:null,source:FX_SOURCE,sourceUrl:FX_SOURCE_URL};}
+async function latestExchange(){
+  if(exchangeCache.expires>Date.now())return exchangeCache.data||emptyExchange();
+  if(exchangePending)return exchangePending;
+  exchangePending=(async()=>{
+    const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),8000);
+    try{
+      const response=await fetch(FX_API,{redirect:'manual',signal:controller.signal,cf:{cacheTtl:3600,cacheEverything:true}});
+      if(!response.ok)throw new Error('Reference rate unavailable');
+      const value=await response.json(),rate=value?.rates?.KRW,date=value?.date;
+      if(value.base!=='USD'||value.amount!==1||typeof rate!=='number'||!Number.isFinite(rate)||rate<=0||typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date+'T00:00:00.000Z'))||new Date(date+'T00:00:00.000Z').toISOString().slice(0,10)!==date)throw new Error('Invalid reference rate');
+      const data={rate,base:'USD',quote:'KRW',date,source:FX_SOURCE,sourceUrl:FX_SOURCE_URL};
+      exchangeCache={data,expires:Date.now()+3600000};return data;
+    }catch{const data=emptyExchange();exchangeCache={data,expires:Date.now()+60000};return data;}
+    finally{clearTimeout(timer);}
+  })();
+  try{return await exchangePending;}finally{exchangePending=null;}
+}
+async function viewTotals(env){
+  try{
+    if(!env.DB)return {today:null,total:null};
+    const row=await env.DB.prepare('SELECT COALESCE(SUM(CASE WHEN day_kst = ? THEN views ELSE 0 END),0) AS today, COALESCE(SUM(views),0) AS total FROM view_counts').bind(kstDay()).first();
+    const today=Number(row?.today),total=Number(row?.total);
+    if(!Number.isSafeInteger(today)||!Number.isSafeInteger(total)||today<0||total<0)throw new Error('Invalid totals');
+    return {today,total};
+  }catch{return {today:null,total:null};}
+}
+const staticViewPaths=new Set(['/','/research','/tools','/percentage','/word-counter','/number-summary','/mean-vs-median','/about','/privacy']);
+function normalizeViewPath(value){
+  if(typeof value!=='string'||value.length>300||!value.startsWith('/')||value.startsWith('//'))return null;
+  try{
+    const target=new URL(value,SITE_ORIGIN);if(target.origin!==SITE_ORIGIN)return null;
+    let pathname=decodeURIComponent(target.pathname);
+    if(pathname.includes('\\')||pathname.includes('\0'))return null;
+    pathname=pathname.replace(/\/{2,}/g,'/');
+    if(pathname==='/index.html')return '/';
+    pathname=pathname.replace(/\.html$/,'').replace(/\/$/,'')||'/';
+    return pathname;
+  }catch{return null;}
+}
+async function knownViewPath(path,env){
+  if(path==='/writing')return true;
+  if(staticViewPaths.has(path)){
+    const response=await env.ASSETS.fetch(new Request(SITE_ORIGIN+path,{method:'HEAD'}));
+    return response.status===200&&/text\/html/i.test(response.headers.get('content-type')||'');
+  }
+  if(/^\/posts\/[a-z0-9]+(?:-[a-z0-9]+)*$/.test(path)){
+    if(!env.DB)return false;
+    const row=await env.DB.prepare('SELECT id FROM posts WHERE slug = ? AND status = ?').bind(path.slice(7),'published').first();
+    return !!row;
+  }
+  return false;
+}
+async function viewInput(request){
+  if(request.headers.get('origin')!==SITE_ORIGIN)fail(403,'This request must come from youngskylark.com.','invalid_origin');
+  const site=request.headers.get('sec-fetch-site');if(site&&site!=='same-origin')fail(403,'This request must come from the site.','invalid_origin');
+  if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))fail(415,'Send JSON data.','unsupported_content_type');
+  if(Number(request.headers.get('content-length')||0)>2048)fail(413,'The view request is too large.','request_too_large');
+  const reader=request.body?.getReader(),chunks=[];let size=0;
+  if(reader)while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>2048){await reader.cancel();fail(413,'The view request is too large.','request_too_large');}chunks.push(part.value);}
+  const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+  let value;try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{fail(400,'Send a valid page path.','invalid_json');}
+  if(!value||typeof value!=='object'||Array.isArray(value))fail(400,'Send a valid page path.','invalid_json');return value;
+}
+async function recordView(request,env){
+  if(new URL(request.url).origin!==SITE_ORIGIN)fail(403,'Views are recorded on youngskylark.com only.','wrong_host');
+  const input=await viewInput(request),path=normalizeViewPath(input.path);
+  if(!path)return json({recorded:false,reason:'excluded_path'});
+  const ua=request.headers.get('user-agent')||'';
+  if(!ua||/bot|crawler|spider|slurp|headless|preview|facebookexternalhit|lighthouse|monitor|curl|wget|python|httpclient|node|undici/i.test(ua))return json({recorded:false,reason:'excluded_client'});
+  if(!env.DB||typeof env.DB.batch!=='function')fail(503,'Page view storage is not configured.','storage_not_configured');
+  if(!await knownViewPath(path,env))return json({recorded:false,reason:'excluded_path'});
+  // The raw IP and user-agent are used in memory only, then discarded. Only a keyed,
+  // time-bucketed digest is stored. No browser cookies or persistent visitor IDs are used.
+  // VIEW_COUNT_SALT makes deduplication consistent between isolates; without it an
+  // unpredictable isolate-local secret supplies best-effort duplicate suppression.
+  if(!viewHashSecret)viewHashSecret=crypto.randomUUID()+crypto.randomUUID();
+  const secret=String(env.VIEW_COUNT_SALT||viewHashSecret),now=Date.now(),day=kstDay(now),bucket=Math.floor(now/1800000);
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const material=[request.headers.get('CF-Connecting-IP')||'unavailable',ua.slice(0,500),path,day,bucket].join('\n');
+  const fingerprint=base64url(new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(material))));
+  const result=await env.DB.batch([
+    env.DB.prepare('INSERT OR IGNORE INTO view_dedup(fingerprint,expires_at) VALUES(?,?)').bind(fingerprint,now+3600000),
+    env.DB.prepare('INSERT INTO view_counts(day_kst,views) SELECT ?,1 WHERE changes() = 1 ON CONFLICT(day_kst) DO UPDATE SET views = views + 1').bind(day),
+    env.DB.prepare('DELETE FROM view_dedup WHERE expires_at < ?').bind(now)
+  ]);
+  return json({recorded:Number(result[0]?.meta?.changes)===1});
+}
+
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
@@ -249,6 +344,16 @@ export default {
     try{
       if(admin)return await handleAdmin(request,env,url);
       if(url.pathname.startsWith('/admin/'))fail(404,'Page not found.','not_found');
+      
+      if(url.pathname==='/api/views'){
+        if(request.method!=='POST')fail(405,'Method not allowed.','method_not_allowed');
+        return await recordView(request,env);
+      }
+      if(url.pathname==='/api/widgets'){
+        if(request.method!=='GET')fail(405,'Method not allowed.','method_not_allowed');
+        const [views,exchange]=await Promise.all([viewTotals(env),latestExchange()]);
+        return json({views,exchange});
+      }
       if(!['GET','HEAD'].includes(request.method))fail(405,'Method not allowed.','method_not_allowed');
       if(url.pathname==='/api/site-settings'){if(request.method!=='GET')fail(405,'Method not allowed.','method_not_allowed');return json(publicSiteSettings(env));}
       if(url.pathname==='/'||url.pathname==='/index.html')return homepageResponse(request,env);
