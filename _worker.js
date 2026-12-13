@@ -267,12 +267,28 @@ async function latestExchange(){
 }
 async function viewTotals(env){
   try{
-    if(!env.DB)return {today:null,total:null};
-    const row=await env.DB.prepare('SELECT COALESCE(SUM(CASE WHEN day_kst = ? THEN views ELSE 0 END),0) AS today, COALESCE(SUM(views),0) AS total FROM view_counts').bind(kstDay()).first();
+    if(!env.DB)return {today:null,total:null,history:[]};
+    const todayDate=kstDay(),end=Date.parse(todayDate+'T00:00:00Z');
+    const windowStart=new Date(end-29*86400000).toISOString().slice(0,10);
+    const results=await env.DB.batch([
+      env.DB.prepare('SELECT COALESCE(SUM(CASE WHEN day_kst = ? THEN views ELSE 0 END),0) AS today, COALESCE(SUM(views),0) AS total, MIN(day_kst) AS first_day FROM view_counts WHERE day_kst <= ?').bind(todayDate,todayDate),
+      env.DB.prepare('SELECT day_kst,views FROM view_counts WHERE day_kst >= ? AND day_kst <= ? ORDER BY day_kst').bind(windowStart,todayDate)
+    ]);
+    const row=results[0].results[0];
     const today=Number(row?.today),total=Number(row?.total);
     if(!Number.isSafeInteger(today)||!Number.isSafeInteger(total)||today<0||total<0)throw new Error('Invalid totals');
-    return {today,total};
-  }catch{return {today:null,total:null};}
+    if(!row.first_day)return {today,total,history:[]};
+    const first=Date.parse(row.first_day+'T00:00:00Z');
+    if(!Number.isFinite(first)||first>end)throw new Error('Invalid history date');
+    const start=Math.max(first,end-29*86400000),startDate=new Date(start).toISOString().slice(0,10);
+    const rows=results[1].results||[];
+    const daily=new Map();let recentSum=0;
+    for(const day of rows){const count=Number(day.views);if(!Number.isSafeInteger(count)||count<0)throw new Error('Invalid daily views');daily.set(day.day_kst,count);recentSum+=count;}
+    let cumulative=total-recentSum;if(cumulative<0)throw new Error('Invalid cumulative views');
+    const history=[];
+    for(let time=start;time<=end;time+=86400000){const date=new Date(time).toISOString().slice(0,10);cumulative+=daily.get(date)||0;history.push({date,total:cumulative});}
+    return {today,total,history};
+  }catch{return {today:null,total:null,history:[]};}
 }
 const staticViewPaths=new Set(['/','/research','/tools','/percentage','/word-counter','/number-summary','/mean-vs-median','/about','/privacy']);
 function normalizeViewPath(value){

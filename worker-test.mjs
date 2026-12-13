@@ -17,7 +17,7 @@ vm.runInContext(templateSource.replace('export const renderSite','globalThis.ren
 vm.runInContext(workerSource.replace(/^import \{ renderSite \} from '\.\/site-template\.js';\n/,'').replace(/export default /,'globalThis.worker = ').replace(/export (async )?function /g,'$1function ')+'\nglobalThis.helpers={safeMarkdown,validatePost,kstDay};',context);
 const worker=context.worker;
 const sqlite=new DatabaseSync(':memory:');sqlite.exec(schema);
-const db={prepare(sql){return{bind(...values){return statement(sql,values);},...statement(sql,[])}},async batch(statements){sqlite.exec('BEGIN');try{const result=statements.map(stmt=>{const value=sqlite.prepare(stmt.sql).run(...stmt.args);return{meta:{changes:Number(value.changes)}};});sqlite.exec('COMMIT');return result;}catch(error){sqlite.exec('ROLLBACK');throw error;}}};
+const db={prepare(sql){return{bind(...values){return statement(sql,values);},...statement(sql,[])}},async batch(statements){sqlite.exec('BEGIN');try{const result=statements.map(stmt=>{const prepared=sqlite.prepare(stmt.sql);if(/^\s*SELECT/i.test(stmt.sql))return{results:prepared.all(...stmt.args),meta:{changes:0}};const value=prepared.run(...stmt.args);return{meta:{changes:Number(value.changes)}};});sqlite.exec('COMMIT');return result;}catch(error){sqlite.exec('ROLLBACK');throw error;}}};
 function statement(sql,args){return{sql,args,bind(...values){return statement(sql,values);},async first(){return sqlite.prepare(sql).get(...args)||null;},async all(){return{results:sqlite.prepare(sql).all(...args)};},async run(){const result=sqlite.prepare(sql).run(...args);return{meta:{changes:Number(result.changes)}};}};}
 const env={ACCESS_TEAM_DOMAIN:issuer,ACCESS_AUD:aud,ADMIN_EMAIL:email,DB:db,ASSETS:{fetch:async request=>new Response('asset:'+new URL(request.url).pathname)}};
 function encoded(value){return Buffer.from(typeof value==='string'?value:JSON.stringify(value)).toString('base64url');}
@@ -109,9 +109,15 @@ for(const page of ['/admin','/admin.html','/api/posts','/styles.css','/not-a-rea
 assert.equal((await(await viewCall('/about',{ua:'Googlebot/2.1'})).json()).recorded,false);
 response=await worker.fetch(new Request('https://youngskylark.com/api/views'),viewEnv);assert.equal(response.status,405);
 response=await worker.fetch(new Request('https://youngskylark.com/api/widgets'),viewEnv);widgets=await response.json();assert.equal(widgets.views.today,4);assert.equal(widgets.views.total,4);
+assert.equal(widgets.views.history.length,1);assert.equal(widgets.views.history[0].total,4);
 const storedFingerprints=JSON.stringify(sqlite.prepare('SELECT * FROM view_dedup').all());assert.ok(!storedFingerprints.includes('203.0.113'));assert.ok(!storedFingerprints.includes('Mozilla'));assert.ok(!storedFingerprints.includes('/tools'));
 sqlite.prepare('INSERT INTO view_counts(day_kst,views) VALUES(?,?)').run('1900-01-01',5);
 response=await worker.fetch(new Request('https://youngskylark.com/api/widgets'),viewEnv);widgets=await response.json();assert.equal(widgets.views.today,4);assert.equal(widgets.views.total,9);
+assert.equal(widgets.views.history.length,30);assert.equal(widgets.views.history[0].total,5);assert.equal(widgets.views.history[29].total,9);
+const dayBefore=new Date(Date.parse(context.helpers.kstDay()+'T00:00:00Z')-2*86400000).toISOString().slice(0,10);
+sqlite.prepare('INSERT INTO view_counts(day_kst,views) VALUES(?,?)').run(dayBefore,3);
+let historyResult=await(await worker.fetch(new Request('https://youngskylark.com/api/widgets'),viewEnv)).json();
+assert.equal(historyResult.views.total,12);assert.equal(historyResult.views.history[27].total,8);assert.equal(historyResult.views.history[28].total,8);assert.equal(historyResult.views.history[29].total,12);
 const unavailableView=await worker.fetch(new Request('https://youngskylark.com/api/widgets'),{...viewEnv,DB:null});const unavailableData=await unavailableView.json();assert.equal(unavailableData.views.today,null);assert.equal(unavailableData.views.total,null);
 vm.runInContext('exchangeCache={data:null,expires:0};',context);fxMode='failure';
 response=await worker.fetch(new Request('https://youngskylark.com/api/widgets'),viewEnv);widgets=await response.json();assert.equal(widgets.exchange.rate,null);assert.equal(widgets.exchange.date,null);assert.equal(widgets.views.today,4);

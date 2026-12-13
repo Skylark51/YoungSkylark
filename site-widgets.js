@@ -44,7 +44,9 @@
     const total = element('strong', 'widget-value', '—');
     totalGroup.append(total, element('span', 'widget-label', 'Total'));
     viewGrid.append(todayGroup, totalGroup);
-    views.append(viewGrid, element('p', 'widget-source', 'Filtered page views · since launch.'));
+    const chart = element('figure', 'views-chart');
+    chart.append(element('figcaption', 'views-chart-empty', 'Loading daily history…'));
+    views.append(viewGrid, chart, element('p', 'widget-source', 'Filtered page views · since launch.'));
 
     const clock = element('section', 'live-widget widget-clocks');
     clock.setAttribute('aria-label', 'Current local times');
@@ -73,12 +75,20 @@
     const source = element('p', 'widget-source', 'Reference rate unavailable.');
     exchange.append(rate, source);
     stack.append(views, clock, exchange);
-    targets.push({ today, total, clock: clockTargets, rate, source });
+    targets.push({ today, total, chart, clock: clockTargets, rate, source });
     return stack;
   }
 
   function install() {
-    document.querySelectorAll('.right-rail').forEach(rail => rail.prepend(makeWidgets()));
+    document.querySelectorAll('.right-rail').forEach(rail => {
+      const utilities = makeWidgets();
+      const paperIndex = rail.querySelector('.publication-index');
+      if (paperIndex && /^\/research(?:\.html)?\/?$/.test(path)) {
+        rail.classList.add('research-rail');
+        rail.prepend(paperIndex);
+        paperIndex.insertAdjacentElement('afterend', utilities);
+      } else rail.prepend(utilities);
+    });
     const mobile = element('details', 'widget-mobile');
     const summary = element('summary', '', 'Live widgets');
     mobile.append(summary, makeWidgets());
@@ -159,6 +169,72 @@
     return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
   }
 
+  function renderHistory(container, raw) {
+    container.replaceChildren();
+    const valid = Array.isArray(raw) && raw.length <= 30 && raw.every((point, i) =>
+      point && /^\d{4}-\d{2}-\d{2}$/.test(point.date) && validCount(point.total) &&
+      (i === 0 || (point.date > raw[i - 1].date && point.total >= raw[i - 1].total)));
+    if (!valid || !raw.length) {
+      container.append(element('figcaption', 'views-chart-empty', valid ? 'Daily history will appear as views are recorded.' : 'Daily history unavailable.'));
+      return;
+    }
+    const series = raw;
+    const label = element('p', 'views-chart-heading', 'Cumulative views');
+    const NS = 'http://www.w3.org/2000/svg';
+    function svgNode(tag, attrs) {
+      const node = document.createElementNS(NS, tag);
+      Object.entries(attrs).forEach(([key, value]) => node.setAttribute(key, String(value)));
+      return node;
+    }
+    const svg = svgNode('svg', { viewBox: '0 0 240 132', role: 'img', 'aria-label': 'Daily cumulative page views in Korea Standard Time', class: 'views-chart-svg' });
+    const title = svgNode('title', {});
+    title.textContent = 'Cumulative views, ' + series[0].date + ' to ' + series[series.length - 1].date;
+    svg.append(title);
+    const left = 34, right = 230, top = 13, bottom = 103;
+    const max = Math.max(1, series[series.length - 1].total);
+    const x = i => series.length === 1 ? (left + right) / 2 : left + i / (series.length - 1) * (right - left);
+    const y = total => bottom - total / max * (bottom - top);
+    [0, max].forEach(value => {
+      const yy = y(value);
+      svg.append(svgNode('line', { x1: left, y1: yy, x2: right, y2: yy, class: 'views-chart-grid' }));
+      const tick = svgNode('text', { x: left - 6, y: yy + 4, 'text-anchor': 'end', class: 'views-chart-tick' });
+      tick.textContent = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
+      svg.append(tick);
+    });
+    if (series.length > 1) svg.append(svgNode('polyline', { points: series.map((p, i) => x(i) + ',' + y(p.total)).join(' '), class: 'views-chart-line' }));
+    const activeLine = svgNode('line', { x1: x(series.length - 1), y1: top, x2: x(series.length - 1), y2: bottom, class: 'views-chart-marker' });
+    const activePoint = svgNode('circle', { cx: x(series.length - 1), cy: y(series[series.length - 1].total), r: 3.5, class: 'views-chart-point' });
+    svg.append(activeLine, activePoint);
+    const endpointIndexes = series.length === 1 ? [0] : [0, series.length - 1];
+    endpointIndexes.forEach(i => {
+      const tick = svgNode('text', { x: x(i), y: 123, 'text-anchor': series.length === 1 ? 'middle' : i === 0 ? 'start' : 'end', class: 'views-chart-tick' });
+      tick.textContent = series[i].date.slice(5).replace('-', '/');
+      svg.append(tick);
+    });
+    const caption = element('figcaption', 'views-chart-caption');
+    const range = element('input', 'views-chart-range');
+    range.type = 'range'; range.min = '0'; range.max = String(series.length - 1); range.step = '1'; range.value = range.max;
+    range.setAttribute('aria-label', 'Choose date for cumulative page views');
+    if (series.length === 1) range.hidden = true;
+    function select(index) {
+      const point = series[index];
+      caption.textContent = point.date + ' · ' + numberFormat.format(point.total) + ' views';
+      range.value = String(index); range.setAttribute('aria-valuetext', caption.textContent);
+      activeLine.setAttribute('x1', x(index)); activeLine.setAttribute('x2', x(index));
+      activePoint.setAttribute('cx', x(index)); activePoint.setAttribute('cy', y(point.total));
+    }
+    range.addEventListener('input', () => select(Number(range.value)));
+    svg.addEventListener('pointermove', event => {
+      if (event.pointerType === 'touch') return;
+      const rect = svg.getBoundingClientRect();
+      const position = (event.clientX - rect.left) / rect.width * 240;
+      const index = series.length === 1 ? 0 : Math.max(0, Math.min(series.length - 1, Math.round((position - left) / (right - left) * (series.length - 1))));
+      select(index);
+    });
+    select(series.length - 1);
+    container.append(label, svg, range, caption, element('p', 'views-chart-note', series.length === 1 ? 'First day of history · KST' : 'Daily totals · last ' + series.length + ' days · KST'));
+  }
+
   function renderData(data) {
     const views = data && data.views;
     const exchange = data && data.exchange;
@@ -168,6 +244,7 @@
     targets.forEach(target => {
       target.today.textContent = viewsValid ? numberFormat.format(views.today) : '—';
       target.total.textContent = viewsValid ? numberFormat.format(views.total) : '—';
+      renderHistory(target.chart, viewsValid ? views.history : null);
       target.rate.textContent = exchangeValid ? '1 USD = ' + rateFormat.format(exchange.rate) + ' KRW' : '1 USD = — KRW';
       target.source.replaceChildren();
       if (!exchangeValid) {
