@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Editor | YoungSkylark</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/admin.css">
+<script src="/admin.js" defer></script>
+</head>
+<body>
+<a class="skip-link" href="#editor-main">Skip to editor</a>
+<header class="editor-header">
+  <a href="/" class="editor-brand"><span class="brand-symbol" aria-hidden="true">Y</span><span>YoungSkylark <span class="workspace-label">/ Editor</span></span></a>
+  <div class="header-right"><span id="account-email">Checking access…</span><a href="/" target="_blank" rel="noopener">View site ↗</a><a href="/cdn-cgi/access/logout">Sign out</a></div>
+</header>
+<div id="access-panel" class="access-panel" role="status">
+  <span class="loading-dot" aria-hidden="true"></span><h1>Opening your workspace</h1><p>Checking administrator access.</p>
+</div>
+<div id="workspace" class="workspace" hidden>
+<aside class="post-sidebar" aria-label="Post library">
+  <div class="library-heading"><div><span class="overline">Workspace</span><h1>Your writing</h1></div><button id="new-post" class="icon-button" type="button" aria-label="Create a new post">+</button></div>
+  <div class="library-tabs" role="group" aria-label="Filter post status">
+    <button data-status="draft" aria-pressed="true" type="button">Drafts <span id="draft-count">0</span></button>
+    <button data-status="published" aria-pressed="false" type="button">Published <span id="published-count">0</span></button>
+    <button data-status="archived" aria-pressed="false" type="button">Archived <span id="archived-count">0</span></button>
+  </div>
+  <label class="search-label"><span class="sr-only">Search your posts</span><input type="search" id="post-search" placeholder="Search titles…" autocomplete="off"></label>
+  <p id="library-message" class="library-message">Loading posts…</p>
+  <div id="post-list" class="post-list" aria-label="Posts"></div>
+  <div class="sidebar-foot"><button id="refresh-posts" class="quiet-button" type="button">Refresh library</button><p>Drafts are visible only in this workspace.</p></div>
+</aside>
+<main id="editor-main" class="editor-main">
+  <div class="editor-toolbar">
+    <div class="state-group"><span id="post-state" class="state-pill">New draft</span><span id="save-state" role="status">Not saved</span></div>
+    <div class="toolbar-actions"><button id="preview-post" class="quiet-button" type="button" disabled>Preview saved</button><button id="save-post" class="button secondary" type="button">Save draft</button><button id="publish-post" class="button" type="button">Publish</button></div>
+  </div>
+  <div id="editor-message" class="editor-message" role="alert" hidden></div>
+  <form id="post-form" novalidate>
+    <fieldset id="editor-fields">
+      <legend class="sr-only">Post content</legend>
+      <label class="field title-field" for="post-title"><span class="sr-only">Post title</span><input id="post-title" maxlength="240" placeholder="Give your idea a title" required autocomplete="off"></label>
+      <div class="post-meta">
+        <label class="field" for="post-slug"><span>URL slug</span><span class="slug-prefix">/posts/</span><input id="post-slug" maxlength="120" placeholder="your-post-title" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" autocomplete="off"></label>
+        <label class="field" for="post-category"><span>Category</span><select id="post-category"><option value="research">Research note</option><option value="publication">Paper discussion</option><option value="article:guide">Guide</option><option value="article:personal">Personal</option><option value="article">Article</option></select></label>
+      </div>
+      <label class="field" for="post-excerpt"><span>Short description</span><textarea id="post-excerpt" rows="2" maxlength="500" placeholder="A sentence or two for the article list and search previews."></textarea></label>
+      <div class="body-heading"><label for="post-body">Body</label><span>Markdown · <button id="format-help-toggle" class="text-button" type="button" aria-expanded="false" aria-controls="format-help">Formatting guide</button></span></div>
+      <div id="format-help" class="format-help" hidden><p><code>## Heading</code> creates a section. Use <code>**bold**</code>, <code>*italic*</code>, and <code>[link text](https://example.com)</code>.</p><p>Start a line with <code>- </code> for a list. Put code between lines containing three backticks. Scientific notation can use <code>CO&lt;sub&gt;2&lt;/sub&gt;</code> and <code>cm&lt;sup&gt;-1&lt;/sup&gt;</code>. Other raw HTML is not supported.</p></div>
+      <label class="sr-only" for="post-body">Post body in Markdown</label><textarea id="post-body" class="body-editor" maxlength="150000" placeholder="Start writing…" spellcheck="true" required></textarea>
+      <div class="body-footer"><span id="body-word-count">0 words</span><span id="body-length">0 characters</span></div>
+      <details class="reference-details">
+        <summary>References &amp; article details</summary>
+        <label class="field" for="post-bibliography"><span>References</span><textarea id="post-bibliography" rows="4" maxlength="20000" placeholder="Citations, source URLs, and relevant notes."></textarea></label>
+        <label class="field" for="post-doi"><span>DOI</span><input id="post-doi" maxlength="300" placeholder="10.1234/example or https://doi.org/10.1234/example" autocomplete="off"></label>
+        <label class="field" for="post-tags"><span>Tags</span><input id="post-tags" maxlength="500" placeholder="DFT, reaction mechanisms, chemistry" autocomplete="off"></label>
+        <p class="field-note">Separate tags with commas. Guide and Personal are saved as Article posts with a corresponding tag.</p>
+      </details>
+      <div class="post-foot"><span id="post-timestamps">This draft has not been saved.</span><div class="post-options"><button id="unpublish-post" class="quiet-button" type="button" hidden>Move to drafts</button><button id="archive-post" class="quiet-button warning" type="button" disabled>Archive</button><button id="restore-post" class="quiet-button" type="button" hidden>Restore to drafts</button></div></div>
+    </fieldset>
+  </form>
+</main>
+<aside id="preview-panel" class="preview-panel" aria-label="Saved article preview">
+  <div class="preview-heading"><div><span class="overline">Reader view</span><h2>Saved preview</h2></div><button id="close-preview" class="icon-button" type="button" aria-label="Close preview">×</button></div>
+  <p id="preview-note" class="preview-note">Save a draft, then open its preview. Unsaved changes never appear in the public article.</p>
+  <div id="preview-placeholder" class="preview-placeholder"><span aria-hidden="true">Aa</span><p>A quiet place<br>to check your writing.</p></div>
+  <iframe id="preview-frame" title="Saved article preview" sandbox="" referrerpolicy="same-origin" hidden></iframe>
+</aside>
+</div>
+<dialog id="publish-dialog">
+  <form method="dialog">
+    <span class="overline">Publish article</span><h2>Ready for readers?</h2><p>Publishing makes this article and its current contents available on youngskylark.com.</p><p id="publish-title" class="confirmation-title"></p>
+    <div class="dialog-actions"><button value="cancel" class="button secondary">Keep editing</button><button value="publish" class="button">Publish article</button></div>
+  </form>
+</dialog>
+</body>
+</html>

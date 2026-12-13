@@ -1,0 +1,19 @@
+{
+  "version": 1,
+  "include": [
+    "/*"
+  ],
+  "exclude": [
+    "/styles.css",
+    "/site.css",
+    "/site.js",
+    "/site-ads.js",
+    "/app.js",
+    "/calculations.js",
+    "/favicon.svg",
+    "/portrait.jpg",
+    "/robots.txt",
+    "/admin.css",
+    "/admin.js"
+  ]
+}

@@ -1,40 +1,27 @@
 # YoungSkylark
 
-An English-language static website with three working browser tools and a short original guide.
+English-language research notebook and browser toolkit by Youngseob Lee. Production domain https://youngskylark.com/.
 
-## Included
+## Public site
 
-- Percentage calculator with percentage-of, share, and change modes.
-- Word and character counter with documented Unicode and token-counting rules.
-- Number summary with mean, median, minimum, maximum, range, population SD, sample SD, and CSV export.
-- A worked mean-vs-median guide, an About page, and a privacy note.
-- Responsive layout, keyboard focus styles, labeled inputs, accessible result messages, category filters, and search.
+Research overview, six publications linked to their publishers, biography, writing, a mean-vs-median guide, and three working browser tools. Profile information and portrait were sourced from the owner's public Chemipia Google Sites profile. Desktop layout uses left navigation and a right contextual sidebar. Mobile navigation collapses into a drawer.
 
-Inputs are processed in the browser. No third-party packages, fonts, trackers, API calls, or ads are included. Every file is in the repository root. No build step is required.
+## Publishing
 
-## Preview
+Cloudflare Pages Advanced mode uses root _worker.js and site-template.js. D1 binding DB stores draft, published, and archived articles. Access protects /admin* and /api/admin/* for the owner's configured email. The server verifies Access JWT signatures, issuer, audience, expiry, and email. It also restricts administrator requests to the production host and checks CSRF and Origin for writes. Missing configuration fails closed. Draft previews are private and excluded from search.
 
-Open index.html in a modern browser, or serve the repository root with any static web server. No dependencies need to be installed.
+Initialize the D1 database using cms-schema.sql, then configure DB, ADMIN_EMAIL, ACCESS_TEAM_DOMAIN, and ACCESS_AUD in Pages production settings. Keep Pages runtime Fail closed. Deploy again after changing bindings or variables. All repository files remain at the root. No build command or external package is required.
 
-## Deploy with Cloudflare Pages
+Admin editor supports drafts, publishing, archive/restore, references, DOI links, Markdown, sub/sup formatting, and version-based conflict detection. Editing an image currently requires a remote HTTPS URL. Binary image upload is not implemented.
 
-Connect this repository to a Pages project, use the main branch, choose no framework, leave the build command empty, and use the repository root as the output directory (use / if the dashboard requires a value).
+## Search and ads
 
-Check the temporary pages.dev address before adding your purchased domain under Custom domains. This repository does not configure DNS or create a hosting account.
+Canonical/OG URLs use the production domain. /sitemap.xml includes static pages and published posts, while robots.txt advertises it and excludes admin/API paths. Search Console verification and AdSense site review still require the owner's Google account session.
 
-## Public domain and search setup
+Ad placements are reserved in the right sidebar and at the end of long articles. They are disabled until the actual AdSense publisher and ad units are configured. Server configuration keys are ADSENSE_CLIENT, ADSENSE_SIDEBAR_SLOT, ADSENSE_ARTICLE_SLOT, and ADSENSE_ENABLED. Only validated public ad settings are exposed by /api/site-settings. Set up the applicable consent message and update privacy disclosures before enabling live ads. No ads appear in the administrator editor or around tool input/download controls.
 
-The production site is https://youngskylark.com/ on Cloudflare Pages. Canonical and Open Graph URLs use the public domain and extensionless page paths. sitemap.xml lists the public pages and robots.txt advertises it. The root 404.html prevents missing paths from being served as a soft-404 homepage.
+## Verification
 
-Search Console ownership verification, sitemap submission, and AdSense account connection require access to the corresponding Google account. Those account actions are not completed by the repository code. No ad or analytics scripts are included in this release.
+worker-test.mjs runs in Node with built-in node:sqlite and tests JWT authentication, CSRF, CRUD, version conflicts, draft isolation, archive/restore, HTML escaping, and sitemap output. It uses an in-memory database and generated test signing keys. No production credentials are included.
 
-## Calculation details
-
-Percentage change is (final - initial) / abs(initial) * 100. A zero initial value is rejected.
-Text words use Unicode letter/number tokens, with internal apostrophes and hyphens. Character totals use Unicode code points rather than grapheme clusters. Submission systems may count differently.
-Number input accepts comma or whitespace separators, decimal dots, and scientific notation. Commas are always separators, so do not use thousands separators. Sample SD uses n-1, population SD uses n. One-value samples return N/A for sample SD.
-Arithmetic uses JavaScript finite floating-point numbers. Display uses 10 significant digits. Extremely large values that overflow the supported calculations are rejected.
-
-## Feedback
-
-Report reproducible problems in the GitHub issue tracker without confidential data.
+Browser tools process their inputs locally. Number summaries support up to 20,000 finite values, decimal dots, and scientific notation. Sample SD uses n-1 and population SD uses n. Text counts use Unicode code points and documented word rules.
