@@ -1,3 +1,9 @@
+import { handleDiscoveryFeeds } from './sitemap-public.js';
+import { queryPosts,getPortalData,getPostDiscovery,getSiteConfig } from './cms-query.js';
+import { handleStorage } from './cms-storage.js';
+import { handlePlatform } from './cms-platform.js';
+import { handleMetrics,publicAdSettings } from './cms-metrics.js';
+import { handlePortal,decoratePost } from './portal-public.js';
 import { sanitizeRichHTML,defaultPostSettings,normalizePostSettings,preparePostDetails,detailUpsert,attachPostDetails,attachManyPostDetails,publicPostRecord,duePostList,postIsPublic,postIsDue,verifyPostPassword,adminExtraRoutes,publicMedia,searchSite } from './cms-backend.js';
 import { handlePublicFeatures,canReadPost } from './cms-public.js';
 import { renderSite } from './site-template.js';
@@ -70,11 +76,11 @@ export async function authenticate(request,env){
     // Access asserts this identity after its configured login policy. Cloudflare Access does not
     // normally supply an email_verified claim. An explicitly false claim is rejected.
     phase='email_allowlist';
-    if(typeof payload.email!=='string'||payload.email_verified===false||payload.email.trim().toLowerCase()!==env.ADMIN_EMAIL.trim().toLowerCase())fail(403,'이 계정에는 사이트 편집 권한이 없습니다 (email_allowlist).','not_an_administrator');
+    if(typeof payload.email!=='string'||payload.email_verified===false||payload.email.trim().toLowerCase()!==env.ADMIN_EMAIL.trim().toLowerCase())fail(403,'이 계정에는 사이트 편집 권한이 없습니다.','not_an_administrator');
   }catch(error){
     if(error instanceof HttpError)throw error;
     // Fixed diagnostic names contain no claim values, tokens, identities, or credentials.
-    fail(401,'로그인 상태를 확인하지 못했습니다 ('+phase+'). 다시 로그인해 주세요.','invalid_session_'+phase);
+    fail(401,'로그인 상태를 확인하지 못했습니다. 다시 로그인해 주세요.','invalid_session_'+phase);
   }
   const csrfToken=base64url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw+'\n'+SITE_ORIGIN+'\nYoungSkylark CMS'))));
   return {email:payload.email,csrfToken};
@@ -366,6 +372,7 @@ function trafficChannel(value){
     return 'referral';
   }catch{return 'direct';}
 }
+function trafficDimensions(request,ua,referrer){let host='direct',engine='none';try{const u=new URL(String(referrer||'').slice(0,4096));if(['http:','https:'].includes(u.protocol)&&u.hostname!=='youngskylark.com'){host=u.hostname.toLowerCase().replace(/[^a-z0-9.-]/g,'').slice(0,253)||'unknown';if(/(^|\.)google\.[a-z.]+$/.test(host))engine='google';else for(const name of ['bing','yahoo','duckduckgo','brave','ecosia','naver','daum','baidu','yandex'])if(host.includes(name+'.')){engine=name;break;}}}catch{}const raw=request.cf?.country||request.headers.get('cf-ipcountry')||'',country=/^[A-Z]{2}$/.test(raw)?raw:'unknown',device=/iPad|tablet/i.test(ua)?'tablet':/Mobile|Android|iPhone/i.test(ua)?'mobile':'desktop';return[['country',country],['device',device],['search-engine',engine],['referrer-host',host]];}
 async function recordView(request,env){
   if(new URL(request.url).origin!==SITE_ORIGIN)fail(403,'Views are recorded on youngskylark.com only.','wrong_host');
   const input=await viewInput(request),path=normalizeViewPath(input.path);
@@ -379,12 +386,13 @@ async function recordView(request,env){
   const identity=[request.headers.get('CF-Connecting-IP')||'unavailable',ua.slice(0,500)].join('\n');
   const fingerprint=base64url(new Uint8Array(await crypto.subtle.sign('HMAC',config.key,new TextEncoder().encode(['view',identity,path,day,bucket].join('\n')))));
   const visitorHash=base64url(new Uint8Array(await crypto.subtle.sign('HMAC',config.key,new TextEncoder().encode(['visitor',identity,day].join('\n')))));
-  const channel=trafficChannel(input.referrer);
+  const channel=trafficChannel(input.referrer),dimensions=trafficDimensions(request,ua,input.referrer);
   const result=await env.DB.batch([
     env.DB.prepare('INSERT OR IGNORE INTO view_dedup(fingerprint,expires_at) VALUES(?,?)').bind(fingerprint,now+3600000),
     env.DB.prepare('INSERT INTO view_counts(day_kst,views) SELECT ?,1 WHERE changes() = 1 ON CONFLICT(day_kst) DO UPDATE SET views = views + 1').bind(day),
     env.DB.prepare('INSERT INTO cms_traffic_pages(day_kst,path,views) SELECT ?,?,1 WHERE changes() = 1 ON CONFLICT(day_kst,path) DO UPDATE SET views = views + 1').bind(day,path),
     env.DB.prepare('INSERT INTO cms_traffic_channels(day_kst,channel,views) SELECT ?,?,1 WHERE changes() = 1 ON CONFLICT(day_kst,channel) DO UPDATE SET views = views + 1').bind(day,channel),
+    ...dimensions.map(([dimension,value])=>env.DB.prepare('INSERT INTO cms_traffic_dimensions(day_kst,dimension,value,path,views) SELECT ?,?,?,?,1 WHERE changes()=1 ON CONFLICT(day_kst,dimension,value,path) DO UPDATE SET views=views+1').bind(day,dimension,value,path)),
     env.DB.prepare('INSERT OR IGNORE INTO cms_traffic_visitors(day_kst,visitor_hash) SELECT ?,? WHERE changes() = 1').bind(day,visitorHash),
     env.DB.prepare('INSERT INTO cms_traffic_daily(day_kst,visitors) SELECT ?,1 WHERE changes() = 1 ON CONFLICT(day_kst) DO UPDATE SET visitors = visitors + 1').bind(day),
     env.DB.prepare('DELETE FROM view_dedup WHERE expires_at < ?').bind(now),
@@ -395,12 +403,13 @@ async function recordView(request,env){
 export default {
   async fetch(request,env){
     const url=new URL(request.url);
-    try{url.pathname=decodeURIComponent(url.pathname).replace(/\/{2,}/g,'/');}catch{return json({error:'The URL is invalid.',code:'invalid_url'},400);}
+    try{if(!/^\/(?:tag|category|series)\//.test(url.pathname))url.pathname=decodeURIComponent(url.pathname).replace(/\/{2,}/g,'/');else decodeURIComponent(url.pathname);}catch{return json({error:'The URL is invalid.',code:'invalid_url'},400);}
     const admin=/^\/admin(?:\.html)?(?:\/|$)/.test(url.pathname)||/^\/api\/admin(?:\/|$)/.test(url.pathname);
     try{
-      const featureContext={getPublicPost:(slug,options)=>publicPostRecord(database(env),slug,mapPost,options),renderPost,authenticate:(req)=>authenticate(req,env),readAdminJSON:requestJSON,verifyPassword:verifyPostPassword};
+      if(/^\/(?:cms-(?:backend|query|storage|platform|metrics|public|audit)|google-integrations|sitemap-public|portal-public|worker-test|.*(?:schema|migration|test|setup))\.(?:js|mjs|sql|md)$/.test(url.pathname)||url.pathname==='/_worker.js')fail(404,'페이지를 찾을 수 없습니다.','not_found');
+      const featureContext={validatePost,json,getPortalData:params=>getPortalData(env,params),getPostDiscovery:post=>getPostDiscovery(env,post),getPublicPost:(slug,options)=>publicPostRecord(database(env),slug,mapPost,options),renderPost:async post=>decoratePost(post,renderPost(post),await getPostDiscovery(env,post),await getSiteConfig(env.DB)),authenticate:(req)=>authenticate(req,env),readAdminJSON:requestJSON,verifyPassword:verifyPostPassword};
       const feature=await handlePublicFeatures(request,env,url,featureContext);if(feature)return feature;
-      if(admin){const extra=await adminExtraRoutes(request,env,url,{...featureContext,json,kstDay});if(extra)return extra;return await handleAdmin(request,env,url);}
+      if(admin){for(const handler of [handleStorage,handleMetrics,handlePlatform]){const result=await handler(request,env,url,featureContext);if(result)return result;}const extra=await adminExtraRoutes(request,env,url,{...featureContext,json,kstDay});if(extra)return extra;return await handleAdmin(request,env,url);}
       if(url.pathname.startsWith('/media/'))return await publicMedia(request,env,url,mapPost,canReadPost);
       if(url.pathname.startsWith('/admin/'))fail(404,'Page not found.','not_found');
       
@@ -414,8 +423,10 @@ export default {
         return json({views,exchange});
       }
       if(!['GET','HEAD'].includes(request.method))fail(405,'허용되지 않은 요청입니다.','method_not_allowed');
-      if(url.pathname==='/api/search'){if(request.method!=='GET')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');return json({results:await searchSite(request,env,url,mapPost)});}
-      if(url.pathname==='/api/site-settings'){if(request.method!=='GET')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');return json(publicSiteSettings(env));}
+      if(url.pathname==='/api/search'){if(request.method!=='GET')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');const result=await queryPosts(database(env),{q:url.searchParams.get('q')||'',limit:20,...Object.fromEntries(url.searchParams)},{search:true});return json({results:await searchSite(request,env,url,mapPost),total:result.total,page:result.page,pageSize:result.pageSize,nextCursor:result.nextCursor});}
+      if(url.pathname==='/api/site-settings'){if(request.method!=='GET')fail(405,'허용되지 않은 요청입니다.','method_not_allowed');return json(await publicAdSettings(env));}
+      const discoveryFeed=await handleDiscoveryFeeds(request,env,url);if(discoveryFeed)return discoveryFeed;
+      let portal;try{portal=await handlePortal(request,env,url,featureContext);}catch(error){if(url.pathname!=='/'&&url.pathname!=='/index.html')throw error;}if(portal)return portal;
       if(url.pathname==='/'||url.pathname==='/index.html')return homepageResponse(request,env);
       if(url.pathname==='/writing'||url.pathname==='/writing/'){
         const posts=await publicPosts(database(env));
@@ -428,11 +439,11 @@ export default {
         const post=await publicPostRecord(database(env),slug,mapPost,{includeProtected:true});
         if(!post)fail(404,'게시글을 찾을 수 없습니다.','not_found');
         if(!await canReadPost(request,post,env))fail(403,'이 글에 접근할 수 없습니다.','post_access_required');
-        return htmlResponse(renderPost(post));
+        return htmlResponse(await featureContext.renderPost(post));
       }
       if(url.pathname==='/api/posts'){
-        const posts=await publicPosts(database(env));
-        return new Response(JSON.stringify({posts:posts.map(({status,...post})=>post)}),{headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-content-type-options':'nosniff'}});
+        const result=await queryPosts(database(env),Object.fromEntries(url.searchParams));
+        return json({...result,posts:result.posts.map(({status,...post})=>post)});
       }
       if(url.pathname==='/feed.xml'||url.pathname==='/rss.xml'){
         const posts=(await publicPosts(database(env))).filter(post=>post.settings.allowSearch).slice(0,50);

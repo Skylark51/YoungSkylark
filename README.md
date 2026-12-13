@@ -1,47 +1,57 @@
 # YoungSkylark
 
-English-language research notebook and browser toolkit by Youngseob Lee. Production domain https://youngskylark.com/.
+Independent English-language blog, research profile and 40 browser tools by Youngseob Lee. Production: https://youngskylark.com/. Public pages are English; the publishing workspace is Korean.
+
+## Runtime and deployment
+
+Cloudflare Pages Advanced mode serves the root _worker.js. No package installation or build directory is required; the build command is empty and the output directory is /. The main branch deploys automatically. Keep the Pages runtime set to Fail closed. Bindings and environment changes take effect on the next deployment.
+
+Production requires D1 binding DB and administrator configuration ADMIN_EMAIL, ACCESS_TEAM_DOMAIN and ACCESS_AUD. Access protects /admin* and /api/admin/* for the configured owner. The worker independently verifies RS256 signatures, issuer, audience, expiry and the email allowlist, rejects administrator requests on other hosts, and checks Origin and CSRF on writes. Drafts and previews remain private and excluded from indexes.
+
+## Database
+
+For a new installation apply cms-schema.sql and cms-public-schema.sql, then the platform migration if its columns are not already present. For the existing production database apply cms-platform-migration.sql once. Inspect table_info before reapplying ALTER TABLE statements. Never drop the production database to initialize new features.
+
+The platform adds SQL pagination and indexed full-text search, category hierarchy, series, media relationships, revisions, aggregate traffic dimensions and operating records. Public visibility, publication time and search permission are filtered before LIMIT. Public sitemap output is split into bounded pages when needed, so the former 1,000-post fetch limit does not silently hide older eligible articles.
+
+## Publishing workspace
+
+/admin supports rich HTML, Markdown and HTML source, text formatting, real subscript/superscript, justified prose, tables, equations, code, images, video and document attachments. Rich HTML is sanitized on the client and server. purify.min.js is pinned to its official distribution. Equation rendering lazily loads pinned KaTeX and mhchem from jsDelivr. Private previews fetch owner-authorized media into temporary blob URLs inside an opaque sandbox.
+
+Archive/restore and version conflicts protect content edits. Published or scheduled content is not silently rewritten by draft autosave. Browser recovery copies omit passwords, reader codes, authentication tokens and CSRF tokens. Protected articles use PBKDF2 password verifiers; reader codes are shown once and stored hashed. Public, private, password, neighbor and mutual-reader rules are enforced server-side. Scheduled posts become eligible according to their UTC publication timestamp when requested; no recurring automation is installed.
+
+## Media storage
+
+Production R2 bucket youngskylark-media is private and bound as MEDIA_BUCKET. Do not enable a public r2.dev URL or public bucket domain. File requests go through the worker and retain article access rules. Existing small D1 uploads remain readable.
+
+MEDIA_STORAGE_BUDGET_BYTES is 9000000000 (9 decimal GB); MEDIA_MAX_UPLOAD_BYTES is 1073741824 (1 GiB per file). The application must include completed files, active upload reservations and legacy D1 media in the storage allowance. Environment settings may lower the limits. Uploads use 8 MiB multipart requests rather than one giant request. R2 operation allowances are separate from the storage cap; the cap is not a guarantee of zero charges. The bucket has Cloudflare's enabled seven-day incomplete multipart-abort lifecycle rule.
+
+R2 was enabled with the owner's explicit approval of the service terms and usage billing. Current pricing: https://developers.cloudflare.com/r2/pricing/. Do not enable a paid Workers plan or unrelated services as part of normal deployment.
+
+## Portable backups
+
+The Korean backup screen exports a full ZIP64 archive with paginated article JSON and actual attachment bytes. Chrome/Edge file-system saving streams directly to disk; the fallback browser download is limited to 128 MiB in memory and rejects media totals above 100 MiB before downloading them. Archive entries are flat, use UTF-8 filenames and include per-file CRC32 checks. Read failures, repeated cursors and truncated files stop the export. Keep this archive private because it includes private drafts and media.
+
+Current automatic restore plans cover article JSON and force restored content to drafts. Category, series, site and template metadata is included for manual recreation. Extracted media originals are available for migration; automatic binary re-upload and replacement of old attachment IDs are not implemented. Passwords, reader codes, authentication salts and OAuth secrets are not exported.
 
 ## Public site
 
-Research overview, six publications linked to their publishers, biography, writing, a mean-vs-median guide, and 40 working browser tools. Profile information and portrait were sourced from the owner's public Chemipia Google Sites profile. Desktop layout uses left navigation and a right contextual sidebar. Mobile navigation collapses into a drawer.
+The three-column black-and-white layout separates categories, article discovery and right-sidebar utilities. Research remains its own page with six real publication graphics, brief summaries, Times New Roman typography, underlined owner authorship and linked 2025 JIF sources. A publication TOC is its graphical abstract; there is no mistaken publication navigation widget. Ordinary long articles may have a heading-based contents block inside the body.
 
-## Publishing
+Site search stays at the top of the right sidebar. Existing filtered page-view totals and cumulative chart, New York/Seoul clocks and USD/KRW daily reference rate are retained as configurable modules. Counts begin when collection was enabled; no historic counts are invented. They are filtered views and estimated devices rather than identified people. Public GitHub links have been removed.
 
-Cloudflare Pages Advanced mode uses root _worker.js and site-template.js. D1 binding DB stores draft, published, and archived articles. Access protects /admin* and /api/admin/* for the owner's configured email. The server verifies Access JWT signatures, issuer, audience, expiry, and email. It also restricts administrator requests to the production host and checks CSRF and Origin for writes. Missing configuration fails closed. Draft previews are private and excluded from search.
+Tools remain at their existing URLs. Their inputs are processed locally in the browser. All 40 tools are listed by tools-catalog.js; the 37 later tools share toolkit-calculations.js, toolkit.js and toolkit.css. Calculations document their units, assumptions and limits. No form input is sent to the content database. Scientific energy constants use NIST CODATA 2022.
 
-Initialize the D1 database using cms-schema.sql, then configure DB, ADMIN_EMAIL, ACCESS_TEAM_DOMAIN, and ACCESS_AUD in Pages production settings. Keep Pages runtime Fail closed. Deploy again after changing bindings or variables. All repository files remain at the root. No build command or external package is required.
+## Google search, analytics and advertising
 
-Admin editor supports drafts, publishing, archive/restore, references, DOI links, Markdown, sub/sup formatting, and version-based conflict detection. Editing an image currently requires a remote HTTPS URL. Binary image upload is not implemented.
+Canonical URLs use youngskylark.com. robots.txt advertises /sitemap.xml and excludes administrator/API routes. RSS is available at /feed.xml. A deployed sitemap does not itself guarantee Google indexing. Search Console verification/submission and AdSense review require the owner's Google account.
 
-## Search and ads
+Google report adapters support real GA4, Search Console and AdSense APIs. Missing credentials produce an explicit disconnected state and no fabricated figures. See google-integration-setup.md for environment names, read-only OAuth scopes, account permissions and data limitations. Adapters alone do not create a Google property, install a public analytics tag or approve a site for ads.
 
-Canonical/OG URLs use the production domain. /sitemap.xml includes static pages and published posts, while robots.txt advertises it and excludes admin/API paths. Search Console verification and AdSense site review still require the owner's Google account session.
-
-Ad placements are reserved in the right sidebar, at the end of long articles, and below tool panels. They are disabled until the actual AdSense publisher and ad units are configured. Server configuration keys are ADSENSE_CLIENT, ADSENSE_SIDEBAR_SLOT, ADSENSE_ARTICLE_SLOT, and ADSENSE_ENABLED. Only validated public ad settings are exposed by /api/site-settings. Set up the applicable consent message and update privacy disclosures before enabling live ads. No ads appear in the administrator editor or around tool input/download controls.
+Ad placements are independently addressable at article top, middle, bottom and sidebar. Short articles omit the middle placement. Ads remain disabled until a real publisher ID and real ad-unit IDs are configured and the applicable consent message is ready. No ads are loaded in the administrator editor or private preview. Labels and placement boundaries keep ads distinct from calculator controls and download buttons. CSV earnings are imported data, not a live AdSense connection; estimated Google earnings differ from settled payments.
 
 ## Verification
 
-worker-test.mjs runs in Node with built-in node:sqlite and tests JWT authentication, CSRF, CRUD, version conflicts, draft isolation, archive/restore, HTML escaping, and sitemap output. It uses an in-memory database and generated test signing keys. No production credentials are included.
+worker-test.mjs and cms-public-test.mjs use an in-memory SQLite database and generated test signing keys. They exercise authentication, CSRF, publication access, CRUD, conflicts, archive/restore, search and feed/sitemap privacy. Platform tests cover large collections and R2 upload/quota behavior. google-integrations-test.mjs verifies API contracts, date/ID validation, token caching and secret-safe errors without production credentials. toolkit-test.mjs checks independent numeric reference values, edge cases, every catalogue example and all 40 links.
 
-Browser tools process their inputs locally. Number summaries support up to 20,000 finite values, decimal dots, and scientific notation. Sample SD uses n-1 and population SD uses n. Text counts use Unicode code points and documented word rules.
-
-## Sidebar utilities
-
-site-widgets.js adds filtered page-view totals, New York and Seoul clocks, and a USD/KRW daily reference rate. Small screens use a collapsed Live widgets panel. GET /api/widgets reads D1 aggregate totals and a cached Frankfurter daily rate; POST /api/views validates the production Origin, supported public paths, bot filtering, and short-lived duplicate suppression. Apply the view_counts and view_dedup statements in cms-schema.sql before deployment. No raw IP/user-agent values are persisted. VIEW_COUNT_SALT is optional; a random secret configured in Pages makes duplicate suppression consistent between isolates. Without it, an unpredictable per-isolate secret gives best-effort suppression. View counts begin when the counter is enabled and are not unique visitors.
-
-Publications use Times New Roman with per-paper summaries, underlined author identity, and linked publication navigation.
-
-The Views widget includes a daily cumulative SVG chart with a date selector. The most recent 30 KST days retain the all-time cumulative baseline, with zero-view days carried forward. A first-day history has one honest data point. The research publication navigation is pinned above utility widgets. Research descriptions and post prose use justified alignment.
-
-## Korean publishing workspace
-
-The administrator UI is Korean and supports rich HTML, Markdown, and HTML source modes. Rich HTML is sanitized on both client and server. Keep purify.min.js pinned to its official distribution. New D1 tables in cms-schema.sql and cms-public-schema.sql provide post settings, categories, templates, media, comments, reactions, reader access, and short-lived request counters. Apply both schemas before deploying. Uploaded files are capped at 1 MiB and served only when an eligible article references them. Administrator previews fetch private files into temporary browser blob URLs and use an opaque sandbox with scripts allowed only for the pinned math renderer.
-
-Public, private, password, neighbor, and mutual-reader access are enforced server-side. Passwords use PBKDF2 verifiers; reader codes are one-time displayed and stored only as hashes. Scheduled posts become eligible according to their UTC timestamp when requested; no recurring automation is installed. Public indexes, search, feeds, and media enforce access and scheduling. Google Search Console and AdSense account setup remain blocked on the owner’s Google login.
-
-The owner’s six actual TOC graphics appear beside publication summaries, with 2025 JIF source links. The mistaken sidebar publication navigation was removed. Public site search is placed at the top of the right sidebar. Public GitHub links were removed.
-
-## Useful Tools
-
-40 tools in six topic groups, with a five-column desktop icon grid and responsive smaller layouts. The 37 new calculator pages share tools-catalog.js, toolkit-calculations.js, toolkit.js and toolkit.css. Existing percentage, word-count and number-summary URLs remain supported. Inputs stay in the browser. Results support copying and text/CSV download; compounding and regression include SVG charts. Scientific energy constants use NIST CODATA 2022. Financial assumptions, units and calculation limitations appear on the relevant tool pages. toolkit-test.mjs checks independent reference values, edge cases and all catalogue examples.
+No credentials belong in this repository. Keep backups, source manuscripts and personal working files out of public commits.

@@ -54,7 +54,7 @@ async function loadPosts(){const data=await api('/api/admin/posts?status=all');S
 function syncCategories(){const select=$('post-category-id'),value=select.value;select.replaceChildren(new Option('미지정',''));S.categories.forEach(c=>select.add(new Option(c.name,c.id)));select.value=value;}
 async function loadCategories(){const d=await api('/api/admin/categories');S.categories=d.categories||[];syncCategories();}
 async function loadTemplates(){S.templates=(await api('/api/admin/templates')).templates||[];}
-async function loadMedia(){S.media=(await api('/api/admin/media')).media||[];S.editor?.setMedia(S.media);}
+async function loadMedia(){let cursor='',media=[];const seen=new Set();do{const data=await api('/api/admin/media?limit=200'+(cursor?'&cursor='+encodeURIComponent(cursor):''));media.push(...(data.media||[]));cursor=data.nextCursor||'';if(cursor&&seen.has(cursor))throw new Error('미디어 목록 페이지가 반복되었습니다. 다시 시도해 주세요.');if(cursor)seen.add(cursor);}while(cursor);S.media=media;S.editor?.setMedia(S.media);}
 function populate(post,restoredFields){
  clearTimeout(S.autosave);S.selected=post||null;S.dirty=false;S.slugEdited=!!post;const p=restoredFields||post||{};
  S.settings={...S.defaults,...(p.settings||{}),kind:p.settings?.kind||S.kind};delete S.settings.password;
@@ -63,14 +63,14 @@ function populate(post,restoredFields){
  $('post-bibliography').value=p.bibliography||'';$('post-doi').value=p.doi||'';$('post-tags').value=(p.tags||[]).filter(t=>!['guide','personal'].includes(t)).join(', ');$('post-topic').value=S.settings.topic||'';
  S.editor.set(p.body||'',p.format||'markdown');document.querySelectorAll('[data-editor-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.editorMode==='visual')));$('rich-toolbar').hidden=false;
  $('post-timestamps').textContent=post?'버전 '+post.version+' · 수정 '+niceDate(post.updatedAt)+(post.publishedAt?' · 최초 발행 '+niceDate(post.publishedAt):''):'새 작성본';
- notice('');countBody();updateState();renderPosts();
+ notice('');countBody();updateState();renderPosts();document.dispatchEvent(new CustomEvent('youngskylark:post-loaded',{detail:{post:p}}));
  try{const recovery=JSON.parse(localStorage.getItem(recoveryKey())||'null');$('recovery-banner').hidden=!recovery||!recovery.fields||recovery.savedAt<=new Date(post?.updatedAt||0).getTime();}catch(_){$('recovery-banner').hidden=true;}
 }
 function collect(validate=true){
  const title=$('post-title').value.trim(),slug=$('post-slug').value.trim(),content=S.editor.get();
  const [category,tag]=$('post-category').value.split(':');let tags=$('post-tags').value.split(',').map(t=>t.trim()).filter(Boolean).filter(t=>!['guide','personal'].includes(t));if(tag)tags.push(tag);tags=[...new Set(tags)];
  if(validate){if(!title){$('post-title').focus();throw new Error('제목을 입력해 주세요.');}if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug)){$('post-slug').focus();throw new Error('글 주소는 영문 소문자·숫자·하이픈으로 입력해 주세요.');}if(!content.body.trim())throw new Error('본문을 입력해 주세요.');if(tags.length>30)throw new Error('태그는 최대 30개까지 입력할 수 있습니다.');if(content.body.length>150000)throw new Error('본문은 150,000자 이하로 작성해 주세요.');}
- return {title,slug,...content,category,excerpt:$('post-excerpt').value.trim(),bibliography:$('post-bibliography').value.trim(),doi:$('post-doi').value.trim(),tags,settings:{...S.settings,categoryId:$('post-category-id').value||null,topic:$('post-topic').value.trim(),kind:S.kind}};
+ return {title,slug,...content,category,excerpt:$('post-excerpt').value.trim(),bibliography:$('post-bibliography').value.trim(),doi:$('post-doi').value.trim(),tags,settings:{...S.settings,...(window.YoungSkylarkAdminExtensions?.postFields?.()||{}),categoryId:$('post-category-id').value||null,topic:$('post-topic').value.trim(),kind:S.kind}};
 }
 async function openPost(id){if(S.busy||!canLeave())return;try{const {post}=await api(postPath(id));S.kind=post.settings?.kind||'post';await showPanel(S.kind==='page'?'pages':S.kind==='notice'?'notices':'posts',true);populate(post);}catch(e){fail(e,true);}}
 async function save(status='draft',automatic=false){
@@ -103,7 +103,7 @@ async function dashboard(){
  const v=stats.views||{},visitor=stats.visitors||{},metrics=$('dashboard-metrics'),visitorMetrics=$('visitor-metrics');
  const number=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value.toLocaleString('ko-KR'):'—';
  function cards(host,values){host.replaceChildren();values.forEach(([name,value])=>{const node=el('div','dash-metric');node.append(el('span','',name),el('strong','',number(value)));host.append(node);});}
- cards(metrics,[['오늘 조회수',v.today],['어제 조회수',v.yesterday],['누적 조회수',v.total],['공개 글',S.posts.filter(p=>p.status==='published').length]]);
+ cards(metrics,[['오늘 조회수',v.today],['어제 조회수',v.yesterday],['누적 조회수',v.total],['발행 글',stats.content?.published]]);
  cards(visitorMetrics,[['오늘 추정 방문 기기',visitor.today],['어제 추정 방문 기기',visitor.yesterday],['일별 추정 방문 기기 합계',visitor.totalDaily],['활성 등록 독자',stats.readersCount]]);
  let tracked='';
  if(visitor.trackedSince){const start=new Date(visitor.trackedSince);if(!Number.isNaN(start.getTime()))tracked=start.toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});}
@@ -182,14 +182,14 @@ async function compressImage(file){
  let blob;for(const quality of [.86,.72,.55,.4]){blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',quality));if(blob&&blob.size<=1048576)break;}if(!blob||blob.size>1048576)throw new Error('사본을 1MB 이하로 압축하지 못했습니다. 더 작은 이미지를 선택해 주세요.');
  return new File([blob],file.name.replace(/\.[^.]+$/,'')+'.jpg',{type:'image/jpeg'});
 }
-async function upload(file){const prepared=await compressImage(file);const data=new FormData();data.append('file',prepared);const result=await api('/api/admin/media',{method:'POST',body:data});S.media.unshift(result.media);S.editor.setMedia(S.media);return result.media;}
+async function upload(file){let media;if(window.YoungSkylarkUploads?.upload)media=await window.YoungSkylarkUploads.upload(file);else{if(file.size>1048576)throw new Error('대용량 업로드 모듈을 불러오지 못했습니다. 새로고침한 뒤 다시 시도해 주세요.');const data=new FormData();data.append('file',file);media=(await api('/api/admin/media',{method:'POST',body:data})).media;}S.media=S.media.filter(item=>item.id!==media.id);S.media.unshift(media);S.editor.setMedia(S.media);return media;}
 function renderMedia(host,select){
  host.replaceChildren();if(!S.media.length){host.append(empty('보관함이 비어 있습니다. 파일을 올려 주세요.'));return;}
  S.media.forEach(item=>{const card=el(select?'button':'article','media-item');if(select)card.type='button';const thumb=el('div','media-thumb');if(item.mime?.startsWith('image/')){const image=el('img');image.src=item.privateUrl;image.alt=item.name;image.loading='lazy';thumb.append(image);}else thumb.textContent='▤';const info=el('div','media-item-info');info.append(el('strong','',item.name),el('span','',(item.size/1024).toFixed(1)+'KB · '+(item.mime||'파일')));card.append(thumb,info);if(select)card.addEventListener('click',()=>select(item));else {const open=el('a','text-button','파일 열기 ↗');open.href=item.privateUrl;open.target='_blank';open.rel='noopener';info.append(open);}host.append(card);});
 }
 async function mediaPicker(mode='image',prefix){
  const title=mode==='thumbnail'?'대표 이미지 선택':mode==='file'?'파일 첨부':'사진 보관함';
- modal(title,'<p class="muted">파일당 최대 1MB. 사진은 이미지, 첨부파일은 링크로 삽입됩니다.</p><label class="primary file-button">새 파일 올리기<input type="file" id="picker-upload" '+(mode!=='file'?'accept="image/*"':'')+' hidden></label><div id="picker-list" class="media-grid" style="margin-top:18px"></div>',null);
+ modal(title,'<p class="muted">파일당 최대 1GiB. 사진은 이미지, 첨부파일은 링크로 삽입됩니다.</p><label class="primary file-button">새 파일 올리기<input type="file" id="picker-upload" '+(mode!=='file'?'accept="image/*"':'')+' hidden></label><div id="picker-list" class="media-grid" style="margin-top:18px"></div>',null);
  const choose=item=>{if(mode!=='file'&&!item.mime?.startsWith('image/')){$('insert-error').textContent='이미지 파일을 선택해 주세요.';$('insert-error').hidden=false;return;}if(mode==='thumbnail'){const target=document.getElementById(prefix+'-thumbnail');if(target)target.value=item.url;}else S.editor.insertMedia(item,mode!=='file');$('insert-dialog').close();};
  try{await loadMedia();const list=$('picker-list');const items=mode==='file'?S.media:S.media.filter(m=>m.mime?.startsWith('image/'));const all=S.media;S.media=items;renderMedia(list,choose);S.media=all;}catch(e){$('insert-error').textContent=readableError(e);$('insert-error').hidden=false;}
  $('picker-upload').addEventListener('change',async e=>{const file=e.target.files[0];if(!file)return;try{const item=await upload(file);choose(item);}catch(error){$('insert-error').textContent=readableError(error);$('insert-error').hidden=false;}});
@@ -236,7 +236,7 @@ async function insertTool(kind){
 async function preview(){
  try{const fields=collect(false),response=await fetch('/api/admin/preview',{method:'POST',credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json','X-CSRF-Token':S.session.csrfToken,Accept:'text/html'},body:JSON.stringify(fields)});
  if(!response.ok||!(response.headers.get('content-type')||'').includes('text/html')){let data;try{data=await response.json();}catch(_){}throw new ApiError(typeof data?.error==='string'&&/[가-힣]/.test(data.error)?data.error:'미리보기를 만들지 못했습니다. 잠시 후 다시 시도해 주세요.',response.status,data?.code);}
- let html=await response.text();for(const url of S.previewObjectUrls||[])URL.revokeObjectURL(url);S.previewObjectUrls=[];const previewDoc=new DOMParser().parseFromString(html,'text/html');await Promise.all([...previewDoc.querySelectorAll('img[src]')].slice(0,30).map(async image=>{try{const url=new URL(image.getAttribute('src'),location.origin);if(url.origin!==location.origin||!/^\/api\/admin\/media\/[^/]+\/file$/.test(url.pathname))return;const mediaResponse=await fetch(url.href,{credentials:'same-origin',cache:'no-store'});if(!mediaResponse.ok||!(mediaResponse.headers.get('content-type')||'').startsWith('image/'))return;const blob=await mediaResponse.blob();if(blob.size>1048576)return;const objectUrl=URL.createObjectURL(blob);S.previewObjectUrls.push(objectUrl);image.setAttribute('src',objectUrl);}catch(_){}}));html='<!doctype html>'+previewDoc.documentElement.outerHTML;$('preview-frame').srcdoc=html;$('preview-note').textContent='서버에서 안전하게 처리한 현재 작성본입니다. 이 동작만으로 저장하거나 발행하지 않습니다.';$('preview-dialog').showModal();
+ let html=await response.text();for(const url of S.previewObjectUrls||[])URL.revokeObjectURL(url);S.previewObjectUrls=[];const previewDoc=new DOMParser().parseFromString(html,'text/html');await Promise.all([...previewDoc.querySelectorAll('img[src]')].slice(0,30).map(async image=>{try{const url=new URL(image.getAttribute('src'),location.origin);if(url.origin!==location.origin||!/^\/api\/admin\/media\/[^/]+\/file$/.test(url.pathname))return;const mediaResponse=await fetch(url.href,{credentials:'same-origin',cache:'no-store'});if(!mediaResponse.ok||!(mediaResponse.headers.get('content-type')||'').startsWith('image/'))return;const blob=await mediaResponse.blob();if(blob.size>33554432)return;const objectUrl=URL.createObjectURL(blob);S.previewObjectUrls.push(objectUrl);image.setAttribute('src',objectUrl);}catch(_){}}));html='<!doctype html>'+previewDoc.documentElement.outerHTML;$('preview-frame').srcdoc=html;$('preview-note').textContent='서버에서 안전하게 처리한 현재 작성본입니다. 이 동작만으로 저장하거나 발행하지 않습니다.';$('preview-dialog').showModal();
  }catch(e){fail(e);}
 }
 function bind(){
@@ -282,6 +282,7 @@ async function start(){
  const results=await Promise.allSettled([loadPosts(),loadCategories(),loadTemplates(),loadMedia(),api('/api/admin/settings')]);
  if(results[4].status==='fulfilled')S.defaults={...S.defaults,...results[4].value.settings};
  bind();populate(null);$('access-panel').hidden=true;$('workspace').hidden=false;
+ const bridge={api,canLeave,newPost,openPost,refreshPosts:loadPosts,refreshCategories:loadCategories,refreshMedia:async()=>{await loadMedia();if(S.panel==='media')renderMedia($('media-page-list'));},getPost:()=>S.selected,markDirty,csrfHeaders:()=>({'X-CSRF-Token':S.session.csrfToken}),externalPanel:name=>{S.panel='extension-'+name;}};window.YoungSkylarkAdmin=bridge;document.dispatchEvent(new CustomEvent('youngskylark:admin-ready',{detail:bridge}));
  try{await dashboard();}catch(error){fail(error,true);}if(results.some(x=>x.status==='rejected'))notice('일부 관리 데이터를 불러오지 못했습니다. 해당 메뉴에서 다시 시도할 수 있습니다.','error',true);
  }catch(e){$('access-panel').replaceChildren(el('h1','','관리 공간을 열지 못했습니다'),el('p','',readableError(e)));const b=el('button','secondary','새로고침');b.addEventListener('click',()=>location.reload());$('access-panel').append(b);$('account-email').textContent='인증 또는 설정 확인 필요';}
 }

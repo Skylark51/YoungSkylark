@@ -39,3 +39,5 @@ CREATE TABLE IF NOT EXISTS cms_traffic_pages(day_kst TEXT NOT NULL,path TEXT NOT
 CREATE TABLE IF NOT EXISTS cms_traffic_channels(day_kst TEXT NOT NULL,channel TEXT NOT NULL CHECK(channel IN ('direct','search','social','referral')),views INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day_kst,channel));
 CREATE TABLE IF NOT EXISTS cms_traffic_visitors(day_kst TEXT NOT NULL,visitor_hash TEXT NOT NULL,PRIMARY KEY(day_kst,visitor_hash));
 CREATE TABLE IF NOT EXISTS cms_traffic_daily(day_kst TEXT PRIMARY KEY,visitors INTEGER NOT NULL DEFAULT 0);
+
+-- Platform upgrades (category hierarchy, FTS, R2, revisions and revenue) are in cms-platform-migration.sql; apply that migration once after this base schema.

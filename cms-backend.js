@@ -1,6 +1,8 @@
+import { queryPosts,publicSQL,queriedPost } from './cms-query.js';
+import { serveStoredMedia } from './cms-storage.js';
 
 const CMS_ORIGIN='https://youngskylark.com';
-const CMS_DEFAULTS={visibility:'public',publishAt:null,kind:'post',pinned:false,categoryId:null,topic:'',thumbnail:'',allowComments:true,allowLikes:true,allowSearch:true,allowShare:true,allowExternalShare:true,license:'all-rights-reserved'};
+const CMS_DEFAULTS={visibility:'public',publishAt:null,kind:'post',pinned:false,categoryId:null,seriesId:null,seriesOrder:0,productionMinutes:null,topic:'',thumbnail:'',allowComments:true,allowLikes:true,allowSearch:true,allowShare:true,allowExternalShare:true,license:'all-rights-reserved'};
 const CMS_VISIBILITY=['public','private','password','neighbors','mutual'];
 const CMS_MIME={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp',gif:'image/gif',pdf:'application/pdf',txt:'text/plain',csv:'text/csv',zip:'application/zip',ics:'text/calendar',mp3:'audio/mpeg',mp4:'video/mp4'};
 function cmsError(status,message,code='invalid_field'){const error=new Error(message);error.status=status;error.code=code;throw error;}
@@ -111,6 +113,9 @@ export function normalizePostSettings(input={},current=CMS_DEFAULTS){
   if(merged.publishAt){if(typeof merged.publishAt!=='string'||!/(?:Z|[+-]\d{2}:\d{2})$/.test(merged.publishAt)||!Number.isFinite(Date.parse(merged.publishAt)))cmsError(422,'예약 발행 시간을 시간대가 포함된 날짜로 입력해 주세요.');result.publishAt=new Date(merged.publishAt).toISOString();}
   for(const key of ['pinned','allowComments','allowLikes','allowSearch','allowShare','allowExternalShare']){if(typeof merged[key]!=='boolean')cmsError(422,key+' 설정을 확인해 주세요.');result[key]=merged[key];}
   result.categoryId=merged.categoryId===null||merged.categoryId===''?null:cmsText(merged.categoryId,'카테고리',100);
+  result.seriesId=merged.seriesId===null||merged.seriesId===''?null:cmsText(merged.seriesId,'연재',100);
+  result.seriesOrder=merged.seriesOrder??0;if(!Number.isSafeInteger(result.seriesOrder)||Math.abs(result.seriesOrder)>1000000)cmsError(422,'연재 순서를 확인해 주세요.');
+  result.productionMinutes=merged.productionMinutes===null||merged.productionMinutes===''?null:Number(merged.productionMinutes);if(result.productionMinutes!==null&&(!Number.isFinite(result.productionMinutes)||result.productionMinutes<0||result.productionMinutes>1000000))cmsError(422,'제작 시간은 0~1,000,000분으로 입력해 주세요.');
   result.topic=cmsText(merged.topic||'','주제',200);
   result.thumbnail=cmsText(merged.thumbnail||'','대표 이미지',2000);
   if(result.thumbnail&&!cmsURL(result.thumbnail,{media:true}))cmsError(422,'대표 이미지는 HTTPS 주소 또는 업로드한 이미지 주소여야 합니다.');if(result.thumbnail)result.thumbnail=cmsURL(result.thumbnail,{media:true});
@@ -129,7 +134,7 @@ export async function attachManyPostDetails(db,posts,{includeSecret=false}={}){
   for(let i=0;i<posts.length;i+=80){const ids=posts.slice(i,i+80).map(p=>p.id),result=await db.prepare('SELECT post_id,settings_json,format,password_hash FROM post_settings WHERE post_id IN ('+ids.map(()=>'?').join(',')+')').bind(...ids).all();rows.push(...(result.results||[]));}
   const map=new Map(rows.map(row=>[row.post_id,row]));return posts.map(post=>{const data=cmsParseSettings(map.get(post.id));return {...post,settings:data.settings,format:data.format,...(includeSecret?{passwordHash:data.passwordHash}:{})};});
 }
-export function postIsDue(post,now=Date.now()){return post?.status==='published'&&(!post.settings?.publishAt||Date.parse(post.settings.publishAt)<=now);}
+export function postIsDue(post,now=Date.now()){return post?.status==='published'&&(!post.publishedAt||Date.parse(post.publishedAt)<=now)&&(!post.settings?.publishAt||Date.parse(post.settings.publishAt)<=now);}
 export function postIsPublic(post,now=Date.now()){return postIsDue(post,now)&&(post.settings?.visibility||'public')==='public';}
 export async function preparePostDetails(db,data,current={}){
   const format=data.format??current.format??'markdown';if(!['markdown','html'].includes(format))cmsError(422,'본문 형식을 확인해 주세요.');
@@ -137,6 +142,7 @@ export async function preparePostDetails(db,data,current={}){
   if(!current.id){try{const row=await db.prepare('SELECT value FROM cms_settings WHERE id=?').bind('default-post-settings').first();if(row)starting=normalizePostSettings(JSON.parse(row.value));}catch{}}
   const settings=normalizePostSettings(data.settings??{},starting);
   if(settings.categoryId&&!await db.prepare('SELECT id FROM cms_categories WHERE id=?').bind(settings.categoryId).first())cmsError(422,'선택한 카테고리가 없습니다.');
+  if(settings.seriesId&&!await db.prepare('SELECT id FROM cms_series WHERE id=?').bind(settings.seriesId).first())cmsError(422,'선택한 연재가 없습니다.');
   let passwordHash=current.passwordHash||'';
   if(data.settings?.clearPassword===true)passwordHash='';
   if(data.settings?.password)passwordHash=await hashPostPassword(data.settings.password);
@@ -149,16 +155,8 @@ export function detailUpsert(db,id,details,conditional=false){
   const sql='INSERT INTO post_settings(post_id,settings_json,format,password_hash) SELECT ?,?,?,?'+(conditional?' WHERE changes()=1':'')+' ON CONFLICT(post_id) DO UPDATE SET settings_json=excluded.settings_json,format=excluded.format,password_hash=excluded.password_hash';
   return db.prepare(sql).bind(id,JSON.stringify(details.settings),details.format,details.passwordHash);
 }
-export async function publicPostRecord(db,slug,mapPost,{includeProtected=false}={}){
-  const post=await attachPostDetails(db,mapPost(await db.prepare('SELECT * FROM posts WHERE slug=? AND status=?').bind(slug,'published').first()),{includeSecret:includeProtected});
-  if(!postIsDue(post)||post.settings.visibility==='private'||(!includeProtected&&post.settings.visibility!=='public'))return null;return post;
-}
-export async function duePostList(db,mapPost,{includeProtected=false,includeBody=false}={}){
-  const columns=includeBody?'*':'id,title,slug,excerpt,category,status,bibliography,doi,tags,version,created_at,updated_at,published_at';
-  const result=await db.prepare('SELECT '+columns+' FROM posts WHERE status=? ORDER BY published_at DESC,created_at DESC LIMIT 1000').bind('published').all();
-  const posts=await attachManyPostDetails(db,(result.results||[]).map(mapPost),{includeSecret:includeProtected});
-  return posts.filter(post=>postIsDue(post)&&post.settings.visibility!=='private'&&(includeProtected||post.settings.visibility==='public')).sort((a,b)=>Number(b.settings.pinned)-Number(a.settings.pinned)||String(b.publishedAt||'').localeCompare(String(a.publishedAt||''))).map(post=>{if(!includeBody)delete post.body;return post;});
-}
+export async function publicPostRecord(db,slug,mapPost,{includeProtected=false}={}){const gate=publicSQL('p','s',new Date().toISOString(),{includeProtected});const row=await db.prepare('SELECT p.*,s.settings_json AS _settings_json,s.format AS _format,s.password_hash AS _password_hash FROM posts p LEFT JOIN post_settings s ON s.post_id=p.id WHERE p.slug=? AND '+gate.where).bind(slug,...gate.args).first();return queriedPost(row,{includeSecret:includeProtected});}
+export async function duePostList(db,mapPost,{includeProtected=false,includeBody=false}={}){const posts=[];let cursor=null;do{const result=await queryPosts(db,{limit:5000,...(cursor?{cursor}:{})},{internal:true,includeProtected,includeBody,includeSecret:includeProtected});posts.push(...result.posts);cursor=result.nextCursor;}while(cursor);return posts;}
 function cmsMediaObject(row){return{id:row.id,name:row.name,mime:row.mime,size:row.size,url:'/media/'+row.id,privateUrl:'/api/admin/media/'+row.id+'/file',createdAt:row.created_at};}
 async function cmsReadBytes(request,max){if(Number(request.headers.get('content-length')||0)>max)cmsError(413,'파일 크기가 제한을 초과했습니다.');const reader=request.body?.getReader(),chunks=[];let size=0;if(reader)while(true){const part=await reader.read();if(part.done)break;size+=part.value.length;if(size>max){await reader.cancel();cmsError(413,'파일 크기가 제한을 초과했습니다.');}chunks.push(part.value);}const bytes=new Uint8Array(size);let index=0;for(const chunk of chunks){bytes.set(chunk,index);index+=chunk.length;}return bytes;}
 function cmsMagic(bytes,mime){const ascii=(a,b)=>String.fromCharCode(...bytes.slice(a,b));if(mime==='image/jpeg')return bytes[0]===255&&bytes[1]===216&&bytes[2]===255;if(mime==='image/png')return [...bytes.slice(0,8)].join(',')==='137,80,78,71,13,10,26,10';if(mime==='image/gif')return ['GIF87a','GIF89a'].includes(ascii(0,6));if(mime==='image/webp')return ascii(0,4)==='RIFF'&&ascii(8,12)==='WEBP';if(mime==='application/pdf')return ascii(0,5)==='%PDF-';if(mime==='application/zip')return bytes[0]===80&&bytes[1]===75&&[[3,4],[5,6],[7,8]].some(pair=>bytes[2]===pair[0]&&bytes[3]===pair[1]);if(mime==='audio/mpeg')return ascii(0,3)==='ID3'||(bytes[0]===255&&(bytes[1]&224)===224);if(mime==='video/mp4')return ascii(4,8)==='ftyp';if(mime==='text/calendar'){try{const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);return !text.includes('\0')&&text.trim().startsWith('BEGIN:VCALENDAR')&&text.trim().endsWith('END:VCALENDAR');}catch{return false;}}if(['text/plain','text/csv'].includes(mime)){try{const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);return !text.includes('\0');}catch{return false;}}return false;}
@@ -205,7 +203,7 @@ export async function adminExtraRoutes(request,env,url,context){
     const name=String(file.name||'').replace(/[\u0000-\u001f\u007f]/g,'').slice(0,200),ext=name.split('.').pop().toLowerCase(),mime=CMS_MIME[ext];
     if(!mime||file.type.toLowerCase()!==mime)cmsError(415,'지원하지 않는 파일 형식입니다.');
     const content=new Uint8Array(await file.arrayBuffer());if(!cmsMagic(content,mime))cmsError(415,'확장자와 실제 파일 형식이 일치하지 않습니다.');
-    const newId=crypto.randomUUID(),createdAt=new Date().toISOString();await db.prepare('INSERT INTO cms_media(id,name,mime,size,data,created_at) VALUES(?,?,?,?,?,?)').bind(newId,name,mime,content.length,content.buffer,createdAt).run();
+    const newId=crypto.randomUUID(),createdAt=new Date().toISOString();const budget=Math.min(Number(env.MEDIA_STORAGE_BUDGET_BYTES)||9000000000,9000000000),guard=crypto.randomUUID();try{await db.batch([db.prepare("INSERT INTO cms_atomic_guard(id,ok) VALUES(?,CASE WHEN EXISTS(SELECT 1 FROM cms_storage_quota WHERE name='r2' AND completed_bytes+reserved_bytes+?+(SELECT COALESCE(SUM(size),0) FROM cms_media)<=?) THEN 1 ELSE 0 END)").bind(guard,content.length,budget),db.prepare('INSERT INTO cms_media(id,name,mime,size,data,created_at) VALUES(?,?,?,?,?,?)').bind(newId,name,mime,content.length,content.buffer,createdAt),db.prepare('DELETE FROM cms_atomic_guard WHERE id=?').bind(guard)]);}catch(error){if(/CHECK constraint/.test(error.message))cmsError(409,'파일 저장 용량 상한을 넘습니다.','storage_quota');throw error;}
     return respond({media:cmsMediaObject({id:newId,name,mime,size:content.length,created_at:createdAt})},201);
   }
   const table=section==='categories'?'cms_categories':'cms_templates';
@@ -223,17 +221,12 @@ export function mediaResponse(row,privateFile=false){
   let bytes;if(row.data instanceof ArrayBuffer)bytes=new Uint8Array(row.data);else if(ArrayBuffer.isView(row.data))bytes=new Uint8Array(row.data.buffer,row.data.byteOffset,row.data.byteLength);else bytes=Uint8Array.from(row.data||[]);
   return new Response(bytes,{headers:{'content-type':row.mime,'content-length':String(row.size),'content-disposition':(['application/zip','text/plain','text/csv','text/calendar'].includes(row.mime)?'attachment':'inline')+"; filename*=UTF-8''"+encodeURIComponent(row.name),'cache-control':'no-store','x-content-type-options':'nosniff','x-robots-tag':'noindex',...(privateFile?{'referrer-policy':'same-origin'}:{})}});
 }
-export async function publicMedia(request,env,url,mapPost,canReadPost){
-  const id=url.pathname.match(/^\/media\/([0-9a-f-]{36})$/)?.[1];if(!id)return null;if(!['GET','HEAD'].includes(request.method))cmsError(405,'허용되지 않은 요청입니다.');
-  const rows=await duePostList(env.DB,mapPost,{includeProtected:true,includeBody:true}),needle='/media/'+id;
-  for(const post of rows){if(![post.body,post.settings.thumbnail].some(value=>String(value||'').includes(needle)))continue;if(!await canReadPost(request,post,env))continue;const row=await env.DB.prepare('SELECT * FROM cms_media WHERE id=?').bind(id).first();if(row)return mediaResponse(row);break;}
-  cmsError(404,'파일을 찾을 수 없습니다.','not_found');
-}
+export async function publicMedia(request,env,url,mapPost,canReadPost){const id=url.pathname.match(/^\/media\/([0-9a-f-]{36})$/)?.[1];if(!id)cmsError(404,'파일을 찾을 수 없습니다.');if(!['GET','HEAD'].includes(request.method))cmsError(405,'허용되지 않은 요청입니다.');return serveStoredMedia(request,env,id,{canReadPost});}
 const cmsSearchCache={expires:0,pages:[]};
 export async function searchSite(request,env,url,mapPost){
   const q=(url.searchParams.get('q')||'').trim();if(q.length<1||q.length>120)cmsError(422,'검색어는 1~120자로 입력해 주세요.','invalid_query');const term=q.toLocaleLowerCase('en-US'),results=[];
-  const posts=await duePostList(env.DB,mapPost,{includeBody:true});
-  for(const post of posts){if(!post.settings.allowSearch)continue;const plain=String(post.body||'').replace(/<[^>]*>/g,' '),haystack=[post.title,post.excerpt,plain,post.tags.join(' ')].join(' ').toLocaleLowerCase('en-US');if(haystack.includes(term))results.push({title:post.title,url:'/posts/'+post.slug,excerpt:post.excerpt||plain.slice(0,180),type:post.settings.kind});}
+  const found=await queryPosts(env.DB,{q,limit:20,cursor:url.searchParams.get('cursor')||undefined,page:url.searchParams.get('page')||1},{includeBody:false,search:true});
+  for(const post of found.posts)results.push({title:post.title,url:'/posts/'+post.slug,excerpt:post.excerpt,type:post.settings.kind});
   if(cmsSearchCache.expires<Date.now()){
     const paths=['/','/research','/tools','/percentage','/word-counter','/number-summary','/mean-vs-median','/about','/privacy'],pages=[];
     for(const path of paths){try{const response=await env.ASSETS.fetch(new Request(CMS_ORIGIN+path));if(response.status!==200)continue;const html=await response.text(),title=cmsEntities(html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]||path).replace(/\s*\| YoungSkylark$/,''),description=cmsEntities(html.match(/<meta\b[^>]*name=["']description["'][^>]*content=["']([^"']*)/i)?.[1]||''),plain=cmsEntities(html.replace(/<script\b[\s\S]*?<\/script>/gi,' ').replace(/<style\b[\s\S]*?<\/style>/gi,' ').replace(/<[^>]*>/g,' ')).replace(/\s+/g,' ').trim();pages.push({title,url:path,excerpt:description||plain.slice(0,180),text:plain,type:path==='/research'?'research':'page'});}catch{}}

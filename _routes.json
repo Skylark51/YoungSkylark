@@ -30,6 +30,10 @@
     "/tools-catalog.js",
     "/toolkit-calculations.js",
     "/toolkit.js",
-    "/toolkit.css"
+    "/toolkit.css",
+    "/admin-backup.js",
+    "/admin-extensions.js",
+    "/admin-extensions.css",
+    "/post-enhancements.js"
   ]
 }

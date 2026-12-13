@@ -1,0 +1,27 @@
+-- Apply once after cms-schema.sql and cms-public-schema.sql. ALTER statements intentionally run once.
+ALTER TABLE cms_categories ADD COLUMN parent_id TEXT;
+ALTER TABLE cms_categories ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS cms_categories_parent ON cms_categories(parent_id,sort_order);
+CREATE TABLE IF NOT EXISTS cms_series(id TEXT PRIMARY KEY,title TEXT NOT NULL,slug TEXT NOT NULL UNIQUE,description TEXT NOT NULL DEFAULT '',sort_order INTEGER NOT NULL DEFAULT 0);
+CREATE VIRTUAL TABLE IF NOT EXISTS cms_posts_fts USING fts5(id UNINDEXED,title,excerpt,body,tags,tokenize='unicode61');
+DELETE FROM cms_posts_fts;
+INSERT INTO cms_posts_fts(id,title,excerpt,body,tags) SELECT id,title,excerpt,body,tags FROM posts;
+CREATE TRIGGER IF NOT EXISTS cms_posts_fts_insert AFTER INSERT ON posts BEGIN INSERT INTO cms_posts_fts(id,title,excerpt,body,tags) VALUES(NEW.id,NEW.title,NEW.excerpt,NEW.body,NEW.tags); END;
+CREATE TRIGGER IF NOT EXISTS cms_posts_fts_update AFTER UPDATE ON posts BEGIN DELETE FROM cms_posts_fts WHERE id=OLD.id; INSERT INTO cms_posts_fts(id,title,excerpt,body,tags) VALUES(NEW.id,NEW.title,NEW.excerpt,NEW.body,NEW.tags); END;
+CREATE TRIGGER IF NOT EXISTS cms_posts_fts_delete AFTER DELETE ON posts BEGIN DELETE FROM cms_posts_fts WHERE id=OLD.id; END;
+CREATE TABLE IF NOT EXISTS cms_revisions(id TEXT PRIMARY KEY,post_id TEXT NOT NULL,version INTEGER NOT NULL,title TEXT NOT NULL,snapshot_json TEXT NOT NULL,created_at TEXT NOT NULL,UNIQUE(post_id,version));
+CREATE INDEX IF NOT EXISTS cms_revisions_post ON cms_revisions(post_id,version DESC);
+CREATE TABLE IF NOT EXISTS cms_atomic_guard(id TEXT PRIMARY KEY,ok INTEGER NOT NULL CHECK(ok=1));
+CREATE TABLE IF NOT EXISTS post_media(post_id TEXT NOT NULL,media_id TEXT NOT NULL,storage TEXT NOT NULL CHECK(storage IN ('d1','r2')),PRIMARY KEY(post_id,media_id));
+CREATE INDEX IF NOT EXISTS post_media_media ON post_media(media_id,post_id);
+INSERT OR IGNORE INTO post_media(post_id,media_id,storage) SELECT p.id,m.id,'d1' FROM posts p LEFT JOIN post_settings s ON s.post_id=p.id CROSS JOIN cms_media m WHERE instr(p.body,'/media/'||m.id)>0 OR instr(COALESCE(s.settings_json,''),'/media/'||m.id)>0;
+CREATE TABLE IF NOT EXISTS cms_objects(id TEXT PRIMARY KEY,name TEXT NOT NULL,mime TEXT NOT NULL,size INTEGER NOT NULL,object_key TEXT NOT NULL UNIQUE,etag TEXT NOT NULL DEFAULT '',status TEXT NOT NULL DEFAULT 'active',created_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS cms_uploads(id TEXT PRIMARY KEY,object_id TEXT NOT NULL,object_key TEXT NOT NULL,upload_id TEXT NOT NULL DEFAULT '',name TEXT NOT NULL,mime TEXT NOT NULL,size INTEGER NOT NULL,part_size INTEGER NOT NULL,total_parts INTEGER NOT NULL,status TEXT NOT NULL,created_at TEXT NOT NULL,expires_at INTEGER NOT NULL,reservation_held INTEGER NOT NULL DEFAULT 1,header_validated INTEGER NOT NULL DEFAULT 0,busy_until INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS cms_uploads_expiry ON cms_uploads(status,expires_at);
+CREATE TABLE IF NOT EXISTS cms_upload_parts(upload_session_id TEXT NOT NULL,part_number INTEGER NOT NULL,etag TEXT NOT NULL,size INTEGER NOT NULL,PRIMARY KEY(upload_session_id,part_number));
+CREATE TABLE IF NOT EXISTS cms_storage_quota(name TEXT PRIMARY KEY,completed_bytes INTEGER NOT NULL DEFAULT 0,reserved_bytes INTEGER NOT NULL DEFAULT 0);
+INSERT OR IGNORE INTO cms_storage_quota(name,completed_bytes,reserved_bytes) VALUES('r2',0,0);
+CREATE TABLE IF NOT EXISTS cms_traffic_dimensions(day_kst TEXT NOT NULL,dimension TEXT NOT NULL,value TEXT NOT NULL,path TEXT NOT NULL DEFAULT '/',views INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day_kst,dimension,value,path));
+CREATE TABLE IF NOT EXISTS cms_revenue(id TEXT PRIMARY KEY,date TEXT NOT NULL,path TEXT NOT NULL,scope TEXT NOT NULL,original_revenue REAL NOT NULL,currency TEXT NOT NULL,exchange_rate REAL,revenue_krw REAL NOT NULL,page_views INTEGER,source TEXT NOT NULL,post_id TEXT,category_id TEXT,created_at TEXT NOT NULL,UNIQUE(date,path,source));
+CREATE INDEX IF NOT EXISTS cms_revenue_date ON cms_revenue(date,path);
+INSERT OR IGNORE INTO cms_revisions(id,post_id,version,title,snapshot_json,created_at) SELECT 'baseline-'||p.id||'-'||p.version,p.id,p.version,p.title,json_object('id',p.id,'title',p.title,'slug',p.slug,'excerpt',p.excerpt,'body',p.body,'category',p.category,'status',p.status,'bibliography',p.bibliography,'doi',p.doi,'tags',json(p.tags),'version',p.version,'createdAt',p.created_at,'updatedAt',p.updated_at,'publishedAt',p.published_at,'format',COALESCE(s.format,'markdown'),'settings',json(COALESCE(s.settings_json,'{}'))),p.updated_at FROM posts p LEFT JOIN post_settings s ON s.post_id=p.id;

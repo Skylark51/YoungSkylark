@@ -1,0 +1,42 @@
+# Google 통계 및 수익 연결
+
+현재 Google 계정 연결이 없으면 관리자에 미연결로 표시되며 조회수·수익 예시를 실제 데이터처럼 표시하지 않습니다. 자체 조회수 집계와 CSV 수익 가져오기는 계정 연결과 별도로 동작합니다.
+
+## 서버 환경 변수
+
+Cloudflare Pages의 프로덕션 변수 및 비밀에 아래 값을 설정한 뒤 다시 배포합니다. 비밀은 저장소·HTML·관리자 브라우저 저장소에 넣지 않습니다.
+
+| 이름 | 내용 | 저장 유형 |
+| --- | --- | --- |
+| GOOGLE_CLIENT_ID | 소유자의 Google OAuth 웹 클라이언트 ID | 비밀 권장 |
+| GOOGLE_CLIENT_SECRET | 같은 OAuth 클라이언트 비밀 | 비밀 |
+| GOOGLE_REFRESH_TOKEN | 필요한 읽기 전용 범위로 소유자가 승인한 refresh token | 비밀 |
+| GA4_PROPERTY_ID | GA4 숫자 속성 ID | 텍스트 |
+| GSC_SITE_URL | sc-domain:youngskylark.com 또는 https://youngskylark.com/ | 텍스트 |
+| ADSENSE_ACCOUNT_ID | pub-로 시작하는 16자리 게시자 계정 ID | 텍스트 |
+
+서비스별 토큰을 분리하면 GA4_REFRESH_TOKEN, GSC_REFRESH_TOKEN, ADSENSE_REFRESH_TOKEN을 각각 설정할 수 있습니다. 서비스별 토큰이 공통 GOOGLE_REFRESH_TOKEN보다 우선합니다. 관리자 화면은 토큰을 읽거나 표시하지 않습니다. 이 코드에는 Google OAuth 클라이언트 생성이나 인증 코드 교환 화면이 포함되어 있지 않습니다.
+
+## Google 측 준비
+
+소유자의 Google Cloud 프로젝트에서 Analytics Data API, Search Console API, AdSense Management API를 활성화하고, OAuth 동의 화면 및 웹 클라이언트를 설정합니다. 소유자가 계정에 로그인하여 다음 읽기 전용 범위에 동의한 인증 흐름으로 refresh token을 발급해야 합니다. 비밀번호나 토큰을 채팅으로 보내지 마세요.
+
+- https://www.googleapis.com/auth/analytics.readonly
+- https://www.googleapis.com/auth/webmasters.readonly
+- https://www.googleapis.com/auth/adsense.readonly
+
+GA4는 해당 속성의 열람 권한과 실제 사이트 태그 설정이 별도로 필요합니다. Search Console은 도메인 소유권 확인과 사이트맵 제출이 필요하며, AdSense는 사이트 승인 및 실제 광고 단위 생성이 필요합니다. 보고서 API를 연결하는 것만으로 검색 색인·광고 승인·공개 분석 태그 설치가 완료되지는 않습니다.
+
+## 관리자에서 확인
+
+인증 정보가 준비되면 연결 상태는 준비됨으로 바뀝니다. 기간을 선택하고 실제 보고서를 조회했을 때만 연결 확인으로 표시합니다. 권한 부족·토큰 만료·API 오류는 한글 오류로 표시하고, 원격 응답의 인증 정보는 반환하지 않습니다.
+
+보고서 조회 경로는 관리자 인증이 필요한 /api/admin/integrations/google/report 입니다. service는 ga4, search-console, adsense 중 하나이며 start와 end는 YYYY-MM-DD입니다. 최대 조회 기간은 양 끝 날짜를 포함해 401일입니다.
+
+GA4 사용자·세션 지표는 여러 차원의 행을 단순히 합산하면 중복될 수 있습니다. Search Console은 익명화된 검색어와 상위 행 제한 때문에 합계가 전체 실적과 다를 수 있습니다. AdSense는 youngskylark.com에 해당하는 추정 수익을 KRW로 요청하며 정산액과 다를 수 있습니다. 서비스별 시간대와 데이터 지연을 고려하세요.
+
+## 광고 활성화
+
+관리자 광고 설정에는 실제 게시자 ID와 상단·중간·하단·사이드바 광고 단위 ID를 사용합니다. 승인되지 않은 계정 ID나 예시 ID를 넣지 않습니다. 광고 승인과 해당 지역에 필요한 Google 인증 동의 메시지를 설정한 뒤 활성화합니다. 관리자와 비공개 미리보기에는 광고를 표시하지 않습니다.
+
+공식 문서: [GA4 보고서](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport), [Search Console 실적](https://developers.google.com/webmaster-tools/v1/searchanalytics/query), [AdSense 보고서](https://developers.google.com/adsense/management/reference/rest/v2/accounts.reports/generate), [Google OAuth](https://developers.google.com/identity/protocols/oauth2/web-server).

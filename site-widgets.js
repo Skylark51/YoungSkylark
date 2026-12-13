@@ -87,7 +87,7 @@
         rail.classList.add('research-rail');
         rail.prepend(paperIndex);
         paperIndex.insertAdjacentElement('afterend', utilities);
-      } else rail.prepend(utilities);
+      } else { const host=rail.querySelector('.portal-live-widgets'); if(host)host.append(utilities);else {const search=rail.querySelector('.site-search');if(search)search.insertAdjacentElement('afterend',utilities);else rail.prepend(utilities);} }
     });
     const mobile = element('details', 'widget-mobile');
     const summary = element('summary', '', 'Live widgets');
@@ -98,6 +98,7 @@
     else if (topbar) topbar.insertAdjacentElement('afterend', mobile);
     else document.body.prepend(mobile);
     if (!document.querySelector('.right-rail')) mobile.classList.add('widget-mobile-only');
+    applyVisibility();
     updateClocks();
     scheduleClock();
     loadData(true);
@@ -111,6 +112,18 @@
     });
   }
 
+  function applyVisibility(event) {
+    const host=document.querySelector('.portal-live-widgets[data-widgets]');
+    const configured=event?.detail?.config?.sidebarWidgets;
+    let order=Array.isArray(configured)?configured:document.documentElement.hasAttribute('data-sidebar-widgets')?document.documentElement.dataset.sidebarWidgets.split(','):host?host.dataset.widgets.split(','):null;
+    if(!order)return;
+    const enabled=new Set(order);
+    const selectors={views:'.widget-views',clocks:'.widget-clocks',exchange:'.widget-exchange'};
+    Object.entries(selectors).forEach(([key,selector])=>document.querySelectorAll(selector).forEach(el=>el.hidden=!enabled.has(key)));
+    document.querySelectorAll('.widget-stack').forEach(stack=>{stack.hidden=!['views','clocks','exchange'].some(key=>enabled.has(key));order.forEach(key=>{const selector=selectors[key];if(selector){const section=stack.querySelector(selector);if(section)stack.append(section);}});});
+    document.querySelectorAll('.widget-mobile').forEach(el=>el.hidden=!['views','clocks','exchange'].some(key=>enabled.has(key)));
+  }
+  document.addEventListener('portal:updated',applyVisibility);
   function updateClocks() {
     const now = new Date();
     targets.forEach(target => {
