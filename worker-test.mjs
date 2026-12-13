@@ -33,6 +33,9 @@ assert.equal((await call('/api/admin/session',{host:'https://youngskylark.pages.
 for(const claim of [{iss:'https://attacker.example'},{aud:['b'.repeat(64)]},{exp:1},{nbf:Math.floor(Date.now()/1000)+600}])assert.equal((await call('/api/admin/session',{jwtOverride:await token(claim)})).status,401);
 assert.equal((await call('/api/admin/session',{jwtOverride:await token({email:'attacker@example.com'})})).status,403);
 assert.equal((await call('/api/admin/session',{jwtOverride:await token({email_verified:false})})).status,403);
+assert.equal((await call('/api/admin/session',{jwtOverride:await token({nbf:undefined})})).status,200);
+assert.equal((await call('/api/admin/session',{jwtOverride:await token({nbf:null})})).status,401);
+assert.equal((await call('/api/admin/session',{jwtOverride:await token({nbf:'0'})})).status,401);
 const impostor=await webcrypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
 assert.equal((await call('/api/admin/session',{jwtOverride:await token({},impostor.privateKey)})).status,401);
 let response=await call('/api/admin/session');assert.equal(response.status,200);const session=await response.json();assert.equal(session.email,email);csrf=session.csrfToken;assert.ok(csrf.length>40);
