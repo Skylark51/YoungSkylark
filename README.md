@@ -22,11 +22,11 @@ Connect this repository to a Pages project, use the main branch, choose no frame
 
 Check the temporary pages.dev address before adding your purchased domain under Custom domains. This repository does not configure DNS or create a hosting account.
 
-## Before connecting the final domain
+## Public domain and search setup
 
-The domain was not supplied when this version was made. After it is known, add canonical URLs, og:url metadata, and a sitemap.xml using the actual public HTTPS URLs. The robots.txt currently permits crawling but does not name an unconfigured sitemap.
+The production site is https://youngskylark.com/ on Cloudflare Pages. Canonical and Open Graph URLs use the public domain and extensionless page paths. sitemap.xml lists the public pages and robots.txt advertises it. The root 404.html prevents missing paths from being served as a soft-404 homepage.
 
-Ads, analytics, consent controls, and AdSense approval are not configured. Update the privacy notice and any required consent controls before adding them.
+Search Console ownership verification, sitemap submission, and AdSense account connection require access to the corresponding Google account. Those account actions are not completed by the repository code. No ad or analytics scripts are included in this release.
 
 ## Calculation details
 
