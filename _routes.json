@@ -15,6 +15,17 @@
     "/robots.txt",
     "/admin.css",
     "/admin.js",
-    "/site-widgets.js"
+    "/site-widgets.js",
+    "/site-search.js",
+    "/math-render.js",
+    "/post-interactions.js",
+    "/rich-editor.js",
+    "/purify.min.js",
+    "/pub-toc-2026-iron.jpg",
+    "/pub-toc-2025-tungsten.jpg",
+    "/pub-toc-2024-nickel.jpg",
+    "/pub-toc-2023-fluoride.png",
+    "/pub-toc-2023-cobalt.webp",
+    "/pub-toc-2022-heme.jpg"
   ]
 }
