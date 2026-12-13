@@ -185,5 +185,12 @@ const originalSalt=sqlite.prepare('SELECT value FROM cms_public_security WHERE n
 const actualDate=vm.runInContext('Date',context),futureNow=Date.now()+86400000;class TomorrowDate extends actualDate{constructor(...args){super(...(args.length?args:[futureNow]));}static now(){return futureNow;}}context.Date=TomorrowDate;assert.equal((await(await viewCall('/about',{ip:'203.0.113.12'})).json()).recorded,true);const tomorrowDay=context.helpers.kstDay(futureNow);assert.equal(sqlite.prepare('SELECT visitors FROM cms_traffic_daily WHERE day_kst=?').get(tomorrowDay).visitors,1);context.Date=actualDate;
 
 sqlite.prepare('DELETE FROM view_counts WHERE day_kst<>?').run(context.helpers.kstDay());response=await call('/api/admin/stats');const limitedHistory=(await response.json()).views;assert.equal(limitedHistory.history.length,1);assert.equal(limitedHistory.yesterday,null);assert.equal(limitedHistory.history[0].date,context.helpers.kstDay());
+
+const toolkitSearch=await(await call('/api/search?q=Hartree')).json();
+assert.ok(toolkitSearch.results.some(item=>item.url==='/energy-converter'));
+const toolkitSitemap=await(await call('/sitemap.xml')).text();
+for(const slug of ['energy-converter','compound-interest','molecular-weight','time-zones','ratio-scaler'])assert.ok(toolkitSitemap.includes('/'+slug));
+assert.equal((await(await viewCall('/energy-converter',{ip:'203.0.113.50'})).json()).recorded,true);
+assert.ok((await(await call('/writing')).text()).includes('Useful Tools'));
 sqlite.close();
 console.log('Passed CMS, widgets, rich editing, scheduled visibility, protected media, search, and administrator feature tests.');

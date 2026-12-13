@@ -4,7 +4,7 @@ English-language research notebook and browser toolkit by Youngseob Lee. Product
 
 ## Public site
 
-Research overview, six publications linked to their publishers, biography, writing, a mean-vs-median guide, and three working browser tools. Profile information and portrait were sourced from the owner's public Chemipia Google Sites profile. Desktop layout uses left navigation and a right contextual sidebar. Mobile navigation collapses into a drawer.
+Research overview, six publications linked to their publishers, biography, writing, a mean-vs-median guide, and 40 working browser tools. Profile information and portrait were sourced from the owner's public Chemipia Google Sites profile. Desktop layout uses left navigation and a right contextual sidebar. Mobile navigation collapses into a drawer.
 
 ## Publishing
 
@@ -41,3 +41,7 @@ The administrator UI is Korean and supports rich HTML, Markdown, and HTML source
 Public, private, password, neighbor, and mutual-reader access are enforced server-side. Passwords use PBKDF2 verifiers; reader codes are one-time displayed and stored only as hashes. Scheduled posts become eligible according to their UTC timestamp when requested; no recurring automation is installed. Public indexes, search, feeds, and media enforce access and scheduling. Google Search Console and AdSense account setup remain blocked on the owner’s Google login.
 
 The owner’s six actual TOC graphics appear beside publication summaries, with 2025 JIF source links. The mistaken sidebar publication navigation was removed. Public site search is placed at the top of the right sidebar. Public GitHub links were removed.
+
+## Useful Tools
+
+40 tools in six topic groups, with a five-column desktop icon grid and responsive smaller layouts. The 37 new calculator pages share tools-catalog.js, toolkit-calculations.js, toolkit.js and toolkit.css. Existing percentage, word-count and number-summary URLs remain supported. Inputs stay in the browser. Results support copying and text/CSV download; compounding and regression include SVG charts. Scientific energy constants use NIST CODATA 2022. Financial assumptions, units and calculation limitations appear on the relevant tool pages. toolkit-test.mjs checks independent reference values, edge cases and all catalogue examples.

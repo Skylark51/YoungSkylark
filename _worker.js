@@ -304,7 +304,7 @@ async function viewTotals(env){
     return {today,total,history};
   }catch{return {today:null,total:null,history:[]};}
 }
-const staticViewPaths=new Set(['/','/research','/tools','/percentage','/word-counter','/number-summary','/mean-vs-median','/about','/privacy']);
+const staticViewPaths=new Set(['/','/research','/tools','/energy-converter','/relative-energy','/photon-converter','/boltzmann-population','/eyring-rate','/thermodynamics','/equilibrium-constant','/reaction-selectivity','/molarity','/dilution','/molecular-weight','/reaction-equivalents','/reaction-yield','/ideal-gas','/pressure-temperature','/compound-interest','/savings-goal','/cagr','/inflation','/loan-payment','/investment-return','/percentage','/number-summary','/uncertainty','/linear-regression','/interpolation','/significant-figures','/number-list','/word-counter','/text-cleaner','/text-diff','/text-case','/duplicate-lines','/markdown-table','/reading-time','/date-calculator','/time-zones','/time-sum','/unit-converter','/ratio-scaler','/mean-vs-median','/about','/privacy']);
 function normalizeViewPath(value){
   if(typeof value!=='string'||value.length>300||!value.startsWith('/')||value.startsWith('//'))return null;
   try{
@@ -440,7 +440,7 @@ export default {
         return new Response('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>YoungSkylark</title><link>'+SITE_ORIGIN+'</link><description>Research notes and writing</description>'+items+'</channel></rss>',{headers:{'content-type':'application/rss+xml; charset=utf-8','cache-control':'public,max-age=0,must-revalidate'}});
       }
       if(url.pathname==='/sitemap.xml'){
-        const paths=['/','/research','/writing','/tools','/percentage','/word-counter','/number-summary','/mean-vs-median','/about','/privacy'],posts=env.DB?(await publicPosts(env.DB)).filter(post=>post.settings.allowSearch):[];
+        const paths=['/','/research','/writing','/tools','/energy-converter','/relative-energy','/photon-converter','/boltzmann-population','/eyring-rate','/thermodynamics','/equilibrium-constant','/reaction-selectivity','/molarity','/dilution','/molecular-weight','/reaction-equivalents','/reaction-yield','/ideal-gas','/pressure-temperature','/compound-interest','/savings-goal','/cagr','/inflation','/loan-payment','/investment-return','/percentage','/number-summary','/uncertainty','/linear-regression','/interpolation','/significant-figures','/number-list','/word-counter','/text-cleaner','/text-diff','/text-case','/duplicate-lines','/markdown-table','/reading-time','/date-calculator','/time-zones','/time-sum','/unit-converter','/ratio-scaler','/mean-vs-median','/about','/privacy'],posts=env.DB?(await publicPosts(env.DB)).filter(post=>post.settings.allowSearch):[];
         const body='<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+paths.map(path=>'<url><loc>'+xml(SITE_ORIGIN+path)+'</loc></url>').join('')+posts.map(post=>'<url><loc>'+xml(SITE_ORIGIN+'/posts/'+post.slug)+'</loc><lastmod>'+xml(post.updatedAt)+'</lastmod></url>').join('')+'</urlset>';
         return new Response(body,{headers:{'content-type':'application/xml; charset=utf-8','cache-control':'public, max-age=0, must-revalidate'}});
       }
