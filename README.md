@@ -30,7 +30,7 @@ R2 was enabled with the owner's explicit approval of the service terms and usage
 
 ## Portable backups
 
-The Korean backup screen exports a full ZIP64 archive with paginated article JSON and actual attachment bytes. Chrome/Edge file-system saving streams directly to disk; the fallback browser download is limited to 128 MiB in memory and rejects media totals above 100 MiB before downloading them. Archive entries are flat, use UTF-8 filenames and include per-file CRC32 checks. Read failures, repeated cursors and truncated files stop the export. Keep this archive private because it includes private drafts and media.
+The Korean backup screen exports a full ZIP64 archive with paginated article JSON and actual attachment bytes. The separate large-backup button uses Chrome/Edge file-system saving to stream directly to disk; the standard browser download is limited to 128 MiB in memory and rejects media totals above 100 MiB before downloading them. Archive entries are flat, use UTF-8 filenames and include per-file CRC32 checks. Read failures, repeated cursors and truncated files stop the export. Keep this archive private because it includes private drafts and media.
 
 Current automatic restore plans cover article JSON and force restored content to drafts. Category, series, site and template metadata is included for manual recreation. Extracted media originals are available for migration; automatic binary re-upload and replacement of old attachment IDs are not implemented. Passwords, reader codes, authentication salts and OAuth secrets are not exported.
 
@@ -44,7 +44,7 @@ Tools remain at their existing URLs. Their inputs are processed locally in the b
 
 ## Google search, analytics and advertising
 
-Canonical URLs use youngskylark.com. robots.txt advertises /sitemap.xml and excludes administrator/API routes. RSS is available at /feed.xml. A deployed sitemap does not itself guarantee Google indexing. Search Console verification/submission and AdSense review require the owner's Google account.
+Canonical URLs use youngskylark.com. robots.txt advertises /sitemap.xml and excludes administrator/API routes. RSS is available at /feed.xml. A deployed sitemap does not itself guarantee Google indexing. The existing AdSense ads.txt publisher verification is preserved. Search Console verification/submission and AdSense review status require the owner's Google account.
 
 Google report adapters support real GA4, Search Console and AdSense APIs. Missing credentials produce an explicit disconnected state and no fabricated figures. See google-integration-setup.md for environment names, read-only OAuth scopes, account permissions and data limitations. Adapters alone do not create a Google property, install a public analytics tag or approve a site for ads.
 
