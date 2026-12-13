@@ -34,3 +34,8 @@ CREATE TABLE IF NOT EXISTS cms_categories(id TEXT PRIMARY KEY,name TEXT NOT NULL
 CREATE TABLE IF NOT EXISTS cms_templates(id TEXT PRIMARY KEY,name TEXT NOT NULL,body TEXT NOT NULL DEFAULT '',format TEXT NOT NULL DEFAULT 'markdown' CHECK(format IN ('markdown','html')));
 CREATE TABLE IF NOT EXISTS cms_settings(id TEXT PRIMARY KEY,value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS cms_media(id TEXT PRIMARY KEY,name TEXT NOT NULL,mime TEXT NOT NULL,size INTEGER NOT NULL CHECK(size BETWEEN 1 AND 1048576),data BLOB NOT NULL,created_at TEXT NOT NULL);
+
+CREATE TABLE IF NOT EXISTS cms_traffic_pages(day_kst TEXT NOT NULL,path TEXT NOT NULL,views INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day_kst,path));
+CREATE TABLE IF NOT EXISTS cms_traffic_channels(day_kst TEXT NOT NULL,channel TEXT NOT NULL CHECK(channel IN ('direct','search','social','referral')),views INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day_kst,channel));
+CREATE TABLE IF NOT EXISTS cms_traffic_visitors(day_kst TEXT NOT NULL,visitor_hash TEXT NOT NULL,PRIMARY KEY(day_kst,visitor_hash));
+CREATE TABLE IF NOT EXISTS cms_traffic_daily(day_kst TEXT PRIMARY KEY,visitors INTEGER NOT NULL DEFAULT 0);

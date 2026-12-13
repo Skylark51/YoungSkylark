@@ -154,7 +154,7 @@
       const response = await request('/api/views', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        body: JSON.stringify({ path }),
+        body: JSON.stringify({ path, referrer: (()=>{try{return document.referrer?new URL(document.referrer).origin:'';}catch{return '';}})() }),
         keepalive: true
       });
       if (response.ok) {

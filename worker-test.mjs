@@ -99,8 +99,8 @@ response=await worker.fetch(new Request('https://youngskylark.com/'),{...homeEnv
 
 const viewAsset=async request=>new Response('<!doctype html><title>Known page</title>',{headers:{'content-type':'text/html; charset=utf-8'}});
 const viewEnv={...env,VIEW_COUNT_SALT:'test-only-view-hash-key-not-a-production-secret',ASSETS:{fetch:viewAsset}};
-async function viewCall(page,{origin='https://youngskylark.com',ua='Mozilla/5.0 Chrome/120.0',ip='203.0.113.10',host='https://youngskylark.com',contentType='application/json',site='same-origin'}={}){
- return worker.fetch(new Request(host+'/api/views',{method:'POST',headers:{origin,'content-type':contentType,'sec-fetch-site':site,'user-agent':ua,'CF-Connecting-IP':ip},body:JSON.stringify({path:page})}),viewEnv);
+async function viewCall(page,{origin='https://youngskylark.com',ua='Mozilla/5.0 Chrome/120.0',ip='203.0.113.10',host='https://youngskylark.com',contentType='application/json',site='same-origin',referrer=''}={}){
+ return worker.fetch(new Request(host+'/api/views',{method:'POST',headers:{origin,'content-type':contentType,'sec-fetch-site':site,'user-agent':ua,'CF-Connecting-IP':ip},body:JSON.stringify({path:page,referrer})}),viewEnv);
 }
 assert.equal(context.helpers.kstDay(Date.parse('2026-12-13T14:59:59Z')),'2026-12-13');
 assert.equal(context.helpers.kstDay(Date.parse('2026-12-13T15:00:00Z')),'2026-12-14');
@@ -159,7 +159,7 @@ response=await call('/api/admin/posts',{method:'POST',body:{title:'미디어 초
 response=await call('/api/admin/posts/'+mediaPost.id,{method:'PUT',body:{version:mediaPost.version,status:'published',settings:{visibility:'public',publishAt:'2099-01-01T00:00:00Z'}}});assert.equal(response.status,200);mediaPost=(await response.json()).post;assert.equal((await call(media.url)).status,404);
 response=await call('/api/admin/posts/'+mediaPost.id,{method:'PUT',body:{version:mediaPost.version,settings:{publishAt:null}}});assert.equal(response.status,200);mediaPost=(await response.json()).post;assert.equal((await call(media.url)).status,200);
 response=await call('/api/admin/posts/'+mediaPost.id,{method:'PUT',body:{version:mediaPost.version,settings:{visibility:'password',password:'media-password-123'}}});assert.equal(response.status,200);assert.equal((await call(media.url)).status,404);
-response=await call('/api/admin/stats');assert.equal(response.status,200);const stats=(await response.json());assert.equal(stats.views.history.length,30);assert.equal(stats.popular.length,0);assert.equal(stats.referrers.length,0);
+response=await call('/api/admin/stats');assert.equal(response.status,200);const stats=(await response.json());assert.equal(stats.views.history.length,30);assert.ok(stats.popular.length>0);assert.equal(stats.referrers.length,0);
 assert.equal((await call('/api/admin/categories/'+category.id,{method:'DELETE',body:{}})).status,200);response=await call('/api/admin/posts/'+richPost.id);assert.equal((await response.json()).post.settings.categoryId,null);
 assert.equal((await call('/api/admin/posts',{method:'POST',body:{title:'Too many tags',slug:'too-many-tags',tags:Array.from({length:31},(_,i)=>'tag'+i)}})).status,400);
 
@@ -173,5 +173,17 @@ response=await call('/api/search?q=LimitNeedle');assert.equal((await response.js
 
 const absoluteMediaHTML=context.sanitizeRichHTML('<img src="https://youngskylark.com/api/admin/media/11111111-1111-4111-8111-111111111111/file">');assert.ok(absoluteMediaHTML.includes('src="/media/11111111-1111-4111-8111-111111111111"'));assert.ok(!absoluteMediaHTML.includes('/api/admin/media/'));
 response=await call('/api/admin/preview',{method:'POST',body:{title:'Media preview',format:'html',body:'<img src="'+media.url+'">'}});html=await response.text();assert.ok(html.includes('https://youngskylark.com'+media.privateUrl));assert.equal((html.match(/<script\b/g)||[]).length,1);
+
+assert.equal((await(await viewCall('/about',{referrer:'https://www.google.com/search?q=private-query',ip:'203.0.113.12'})).json()).recorded,true);
+assert.equal((await(await viewCall('/privacy',{referrer:'https://www.reddit.com/r/science/comments/secret',ip:'203.0.113.12'})).json()).recorded,true);
+assert.equal((await(await viewCall('/research',{referrer:'https://example.org/private-path?token=never-store-this',ip:'203.0.113.13'})).json()).recorded,true);
+assert.equal((await(await viewCall('/percentage',{referrer:'https://youngskylark.com/research',ip:'203.0.113.12'})).json()).recorded,true);
+assert.equal((await(await viewCall('/about',{referrer:'https://example.org/duplicate',ip:'203.0.113.12'})).json()).recorded,false);
+response=await call('/api/admin/stats');const trafficStats=await response.json();assert.equal(trafficStats.visitors.today,4);assert.equal(trafficStats.visitors.yesterday,null);assert.equal(trafficStats.visitors.totalDaily,4);assert.equal(trafficStats.visitors.history.length,1);assert.ok(trafficStats.visitors.trackedSince);assert.equal(trafficStats.readersCount,0);assert.equal(trafficStats.channels.find(c=>c.channel==='search').views,1);assert.equal(trafficStats.channels.find(c=>c.channel==='social').views,1);assert.equal(trafficStats.channels.find(c=>c.channel==='referral').views,1);assert.ok(trafficStats.popular.some(p=>p.path==='/about'&&p.title==='About'&&p.views===1));
+const storedTraffic=JSON.stringify(['cms_traffic_pages','cms_traffic_channels','cms_traffic_visitors','cms_traffic_daily'].map(table=>sqlite.prepare('SELECT * FROM '+table).all()));for(const raw of ['203.0.113.12','Mozilla/5.0','private-query','never-store-this','www.google.com','example.org'])assert.ok(!storedTraffic.includes(raw));
+const originalSalt=sqlite.prepare('SELECT value FROM cms_public_security WHERE name=?').get('traffic-salt').value;vm.runInContext('trafficConfiguration=null;',context);assert.equal((await(await viewCall('/about',{ip:'203.0.113.12'})).json()).recorded,false);assert.equal(sqlite.prepare('SELECT value FROM cms_public_security WHERE name=?').get('traffic-salt').value,originalSalt);
+const actualDate=vm.runInContext('Date',context),futureNow=Date.now()+86400000;class TomorrowDate extends actualDate{constructor(...args){super(...(args.length?args:[futureNow]));}static now(){return futureNow;}}context.Date=TomorrowDate;assert.equal((await(await viewCall('/about',{ip:'203.0.113.12'})).json()).recorded,true);const tomorrowDay=context.helpers.kstDay(futureNow);assert.equal(sqlite.prepare('SELECT visitors FROM cms_traffic_daily WHERE day_kst=?').get(tomorrowDay).visitors,1);context.Date=actualDate;
+
+sqlite.prepare('DELETE FROM view_counts WHERE day_kst<>?').run(context.helpers.kstDay());response=await call('/api/admin/stats');const limitedHistory=(await response.json()).views;assert.equal(limitedHistory.history.length,1);assert.equal(limitedHistory.yesterday,null);assert.equal(limitedHistory.history[0].date,context.helpers.kstDay());
 sqlite.close();
 console.log('Passed CMS, widgets, rich editing, scheduled visibility, protected media, search, and administrator feature tests.');

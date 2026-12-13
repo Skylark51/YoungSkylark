@@ -186,7 +186,7 @@ function pageShell(title,description,content,{path='/',noindex=false}={}){
 }
 function htmlResponse(html,status=200,privatePage=false){return new Response(html,{status,headers:{'content-type':'text/html; charset=utf-8','cache-control':privatePage?'no-store':'public, max-age=0, must-revalidate','x-content-type-options':'nosniff',...(privatePage?{'x-robots-tag':'noindex,nofollow','referrer-policy':'same-origin'}:{})}});}
 function renderPost(post,preview=false){
-  return pageShell(post.title,post.excerpt,'<article class="article cms-article">'+(preview?'<p class="callout">Administrator preview · '+escapeHTML(post.status)+'</p>':'')+'<p class="eyebrow">'+escapeHTML(post.category)+' · '+escapeHTML(dateText(post.publishedAt||post.updatedAt))+'</p><h1>'+escapeHTML(post.title)+'</h1>'+(post.excerpt?'<p class="article-deck">'+escapeHTML(post.excerpt)+'</p>':'')+'<div class="post-body">'+(post.format==='html'?sanitizeRichHTML(post.body):safeMarkdown(post.body))+'</div>'+(preview?'':'<section class="ad-placement" data-ad-placement="article" aria-label="Advertisement" hidden></section>')+(post.bibliography?'<section class="bibliography"><h2>Reference</h2><p>'+escapeHTML(post.bibliography).replace(/\n/g,'<br>')+'</p></section>':'')+(post.doi?'<p><a href="'+escapeHTML(post.doi)+'" rel="noopener noreferrer">Read the paper ↗</a></p>':'')+(post.tags.length?'<p class="post-tags">'+post.tags.map(tag=>'<span>'+escapeHTML(tag)+'</span>').join(' ')+'</p>':'')+'</article>',{path:'/posts/'+post.slug,noindex:preview});
+  return pageShell(post.title,post.excerpt,'<article class="article cms-article">'+(preview?'<p class="callout">관리자 미리보기 · '+escapeHTML(({draft:'초안',published:'발행',archived:'보관'})[post.status]||post.status)+'</p>':'')+'<p class="eyebrow">'+escapeHTML(post.category)+' · '+escapeHTML(dateText(post.publishedAt||post.updatedAt))+'</p><h1>'+escapeHTML(post.title)+'</h1>'+(post.excerpt?'<p class="article-deck">'+escapeHTML(post.excerpt)+'</p>':'')+'<div class="post-body">'+(post.format==='html'?sanitizeRichHTML(post.body):safeMarkdown(post.body))+'</div>'+(preview?'':'<section class="ad-placement" data-ad-placement="article" aria-label="Advertisement" hidden></section>')+(post.bibliography?'<section class="bibliography"><h2>Reference</h2><p>'+escapeHTML(post.bibliography).replace(/\n/g,'<br>')+'</p></section>':'')+(post.doi?'<p><a href="'+escapeHTML(post.doi)+'" rel="noopener noreferrer">Read the paper ↗</a></p>':'')+(post.tags.length?'<p class="post-tags">'+post.tags.map(tag=>'<span>'+escapeHTML(tag)+'</span>').join(' ')+'</p>':'')+'</article>',{path:'/posts/'+post.slug,noindex:preview});
 }
 async function publicPosts(db){return duePostList(db,mapPost);}
 function privatePreviewHTML(post){
@@ -334,12 +334,37 @@ async function viewInput(request){
   if(request.headers.get('origin')!==SITE_ORIGIN)fail(403,'This request must come from youngskylark.com.','invalid_origin');
   const site=request.headers.get('sec-fetch-site');if(site&&site!=='same-origin')fail(403,'This request must come from the site.','invalid_origin');
   if(!/^application\/json(?:\s*;|$)/i.test(request.headers.get('content-type')||''))fail(415,'JSON 형식으로 요청해 주세요.','unsupported_content_type');
-  if(Number(request.headers.get('content-length')||0)>2048)fail(413,'The view request is too large.','request_too_large');
+  if(Number(request.headers.get('content-length')||0)>8192)fail(413,'The view request is too large.','request_too_large');
   const reader=request.body?.getReader(),chunks=[];let size=0;
-  if(reader)while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>2048){await reader.cancel();fail(413,'The view request is too large.','request_too_large');}chunks.push(part.value);}
+  if(reader)while(true){const part=await reader.read();if(part.done)break;size+=part.value.byteLength;if(size>8192){await reader.cancel();fail(413,'The view request is too large.','request_too_large');}chunks.push(part.value);}
   const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
   let value;try{value=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}catch{fail(400,'Send a valid page path.','invalid_json');}
   if(!value||typeof value!=='object'||Array.isArray(value))fail(400,'Send a valid page path.','invalid_json');return value;
+}
+
+let trafficConfiguration=null;
+async function trafficConfig(db){
+  if(trafficConfiguration)return trafficConfiguration;
+  const created=new Date().toISOString(),salt=crypto.randomUUID()+crypto.randomUUID();
+  await db.batch([
+    db.prepare('INSERT OR IGNORE INTO cms_public_security(name,value) VALUES(?,?)').bind('traffic-salt',salt),
+    db.prepare('INSERT OR IGNORE INTO cms_public_security(name,value) VALUES(?,?)').bind('traffic-tracked-since',created)
+  ]);
+  const rows=(await db.prepare('SELECT name,value FROM cms_public_security WHERE name IN (?,?)').bind('traffic-salt','traffic-tracked-since').all()).results||[],values=new Map(rows.map(row=>[row.name,row.value]));
+  if(!values.get('traffic-salt'))fail(503,'조회 통계 설정을 불러오지 못했습니다.','traffic_not_configured');
+  trafficConfiguration={key:await crypto.subtle.importKey('raw',new TextEncoder().encode(values.get('traffic-salt')),{name:'HMAC',hash:'SHA-256'},false,['sign']),trackedSince:values.get('traffic-tracked-since')};
+  return trafficConfiguration;
+}
+function trafficChannel(value){
+  if(typeof value!=='string'||!value)return 'direct';
+  try{
+    const url=new URL(value.slice(0,4096));if(!['https:','http:'].includes(url.protocol))return 'direct';
+    const host=url.hostname.toLowerCase(),domain=name=>host===name||host.endsWith('.'+name);
+    if(domain('youngskylark.com'))return 'direct';
+    if(/(^|\.)google\.[a-z.]+$/.test(host)||['bing.com','yahoo.com','duckduckgo.com','search.brave.com','ecosia.org','naver.com','daum.net','baidu.com','yandex.com','yandex.ru'].some(domain))return 'search';
+    if(['facebook.com','fb.com','instagram.com','threads.net','threads.com','twitter.com','x.com','t.co','linkedin.com','reddit.com','youtube.com','youtu.be','bsky.app','pinterest.com','tiktok.com'].some(domain))return 'social';
+    return 'referral';
+  }catch{return 'direct';}
 }
 async function recordView(request,env){
   if(new URL(request.url).origin!==SITE_ORIGIN)fail(403,'Views are recorded on youngskylark.com only.','wrong_host');
@@ -349,23 +374,24 @@ async function recordView(request,env){
   if(!ua||/bot|crawler|spider|slurp|headless|preview|facebookexternalhit|lighthouse|monitor|curl|wget|python|httpclient|node|undici/i.test(ua))return json({recorded:false,reason:'excluded_client'});
   if(!env.DB||typeof env.DB.batch!=='function')fail(503,'Page view storage is not configured.','storage_not_configured');
   if(!await knownViewPath(path,env,request))return json({recorded:false,reason:'excluded_path'});
-  // The raw IP and user-agent are used in memory only, then discarded. Only a keyed,
-  // time-bucketed digest is stored. No browser cookies or persistent visitor IDs are used.
-  // VIEW_COUNT_SALT makes deduplication consistent between isolates; without it an
-  // unpredictable isolate-local secret supplies best-effort duplicate suppression.
-  if(!viewHashSecret)viewHashSecret=crypto.randomUUID()+crypto.randomUUID();
-  const secret=String(env.VIEW_COUNT_SALT||viewHashSecret),now=Date.now(),day=kstDay(now),bucket=Math.floor(now/1800000);
-  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(secret),{name:'HMAC',hash:'SHA-256'},false,['sign']);
-  const material=[request.headers.get('CF-Connecting-IP')||'unavailable',ua.slice(0,500),path,day,bucket].join('\n');
-  const fingerprint=base64url(new Uint8Array(await crypto.subtle.sign('HMAC',key,new TextEncoder().encode(material))));
+  const config=await trafficConfig(env.DB),now=Date.now(),day=kstDay(now),bucket=Math.floor(now/1800000);
+  // Raw IP, user-agent, and full referrer URL never enter persistent storage.
+  const identity=[request.headers.get('CF-Connecting-IP')||'unavailable',ua.slice(0,500)].join('\n');
+  const fingerprint=base64url(new Uint8Array(await crypto.subtle.sign('HMAC',config.key,new TextEncoder().encode(['view',identity,path,day,bucket].join('\n')))));
+  const visitorHash=base64url(new Uint8Array(await crypto.subtle.sign('HMAC',config.key,new TextEncoder().encode(['visitor',identity,day].join('\n')))));
+  const channel=trafficChannel(input.referrer);
   const result=await env.DB.batch([
     env.DB.prepare('INSERT OR IGNORE INTO view_dedup(fingerprint,expires_at) VALUES(?,?)').bind(fingerprint,now+3600000),
     env.DB.prepare('INSERT INTO view_counts(day_kst,views) SELECT ?,1 WHERE changes() = 1 ON CONFLICT(day_kst) DO UPDATE SET views = views + 1').bind(day),
-    env.DB.prepare('DELETE FROM view_dedup WHERE expires_at < ?').bind(now)
+    env.DB.prepare('INSERT INTO cms_traffic_pages(day_kst,path,views) SELECT ?,?,1 WHERE changes() = 1 ON CONFLICT(day_kst,path) DO UPDATE SET views = views + 1').bind(day,path),
+    env.DB.prepare('INSERT INTO cms_traffic_channels(day_kst,channel,views) SELECT ?,?,1 WHERE changes() = 1 ON CONFLICT(day_kst,channel) DO UPDATE SET views = views + 1').bind(day,channel),
+    env.DB.prepare('INSERT OR IGNORE INTO cms_traffic_visitors(day_kst,visitor_hash) SELECT ?,? WHERE changes() = 1').bind(day,visitorHash),
+    env.DB.prepare('INSERT INTO cms_traffic_daily(day_kst,visitors) SELECT ?,1 WHERE changes() = 1 ON CONFLICT(day_kst) DO UPDATE SET visitors = visitors + 1').bind(day),
+    env.DB.prepare('DELETE FROM view_dedup WHERE expires_at < ?').bind(now),
+    env.DB.prepare('DELETE FROM cms_traffic_visitors WHERE day_kst < ?').bind(kstDay(now-35*86400000))
   ]);
   return json({recorded:Number(result[0]?.meta?.changes)===1});
 }
-
 export default {
   async fetch(request,env){
     const url=new URL(request.url);

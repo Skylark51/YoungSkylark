@@ -170,9 +170,21 @@ export async function adminExtraRoutes(request,env,url,context){
   const match=path.match(/^\/api\/admin\/(categories|templates|settings|media|stats)(?:\/([0-9a-f-]{36})(?:\/(file))?)?\/?$/);if(!match)cmsError(404,'관리자 기능을 찾을 수 없습니다.','not_found');const section=match[1],id=match[2];
   if(section==='stats'){
     if(method!=='GET')cmsError(405,'허용되지 않은 요청입니다.','method_not_allowed');
-    const today=context.kstDay(),yesterday=context.kstDay(Date.now()-86400000),since=context.kstDay(Date.now()-29*86400000),rows=(await db.prepare('SELECT day_kst,views FROM view_counts WHERE day_kst>=? ORDER BY day_kst').bind(since).all()).results||[],map=new Map(rows.map(row=>[row.day_kst,row.views])),total=await db.prepare('SELECT COALESCE(SUM(views),0) AS total FROM view_counts').first(),history=[];
-    for(let i=29;i>=0;i--){const date=context.kstDay(Date.now()-i*86400000);history.push({date,views:map.get(date)||0});}
-    return respond({views:{today:map.get(today)||0,yesterday:map.get(yesterday)||0,total:Number(total?.total||0),history},popular:[],referrers:[],notes:['조회수는 한국 시간 기준이며 30분 내 같은 페이지 반복과 기본 봇을 제외합니다.','페이지별 인기 글과 유입 경로는 아직 측정하지 않습니다.']});
+    const today=context.kstDay(),yesterday=context.kstDay(Date.now()-86400000),since=context.kstDay(Date.now()-29*86400000);
+    const rows=(await db.prepare('SELECT day_kst,views FROM view_counts WHERE day_kst>=? ORDER BY day_kst').bind(since).all()).results||[],map=new Map(rows.map(row=>[row.day_kst,Number(row.views)]));
+    const base=await db.prepare('SELECT COALESCE(SUM(views),0) AS total,MIN(day_kst) AS first_day FROM view_counts').first(),history=[];
+    for(let i=29;i>=0;i--){const date=context.kstDay(Date.now()-i*86400000);if(base?.first_day&&date>=base.first_day)history.push({date,views:map.get(date)||0});}
+    const tracking=await db.prepare('SELECT value FROM cms_public_security WHERE name=?').bind('traffic-tracked-since').first(),trackedSince=tracking?.value||null,trackedDay=trackedSince?context.kstDay(Date.parse(trackedSince)):null;
+    const daily=(await db.prepare('SELECT day_kst,visitors FROM cms_traffic_daily WHERE day_kst>=? ORDER BY day_kst').bind(since).all()).results||[],visitorMap=new Map(daily.map(row=>[row.day_kst,Number(row.visitors)])),visitorTotal=await db.prepare('SELECT COALESCE(SUM(visitors),0) AS total FROM cms_traffic_daily').first(),visitorHistory=[];
+    for(let i=29;i>=0;i--){const date=context.kstDay(Date.now()-i*86400000);if(trackedDay&&date>=trackedDay)visitorHistory.push({date,visitors:visitorMap.get(date)||0});}
+    const pageRows=(await db.prepare('SELECT path,SUM(views) AS views FROM cms_traffic_pages WHERE day_kst>=? GROUP BY path ORDER BY views DESC,path LIMIT 10').bind(since).all()).results||[];
+    const titles={'/':'Overview','/research':'Research','/writing':'Writing','/tools':'Tools','/percentage':'Percentage calculator','/word-counter':'Word & character counter','/number-summary':'Number summary','/mean-vs-median':'Mean vs. median','/about':'About','/privacy':'Privacy'},popular=[];
+    for(const row of pageRows){let title=titles[row.path]||row.path;if(row.path.startsWith('/posts/')){const post=await db.prepare('SELECT title FROM posts WHERE slug=?').bind(row.path.slice(7)).first();if(post)title=post.title;}popular.push({path:row.path,title,views:Number(row.views)});}
+    const channelRows=(await db.prepare('SELECT channel,SUM(views) AS views FROM cms_traffic_channels WHERE day_kst>=? GROUP BY channel ORDER BY views DESC').bind(since).all()).results||[],channels=channelRows.map(row=>({channel:row.channel,views:Number(row.views)}));
+    const readers=await db.prepare('SELECT COUNT(*) AS count FROM cms_readers WHERE active=1').first();
+    return respond({views:{today:base?.first_day&&today>=base.first_day?(map.get(today)||0):null,yesterday:base?.first_day&&yesterday>=base.first_day?(map.get(yesterday)||0):null,total:Number(base?.total||0),history,trackedSince:base?.first_day||null},
+      visitors:{today:trackedDay&&today>=trackedDay?(visitorMap.get(today)||0):null,yesterday:trackedDay&&yesterday>=trackedDay?(visitorMap.get(yesterday)||0):null,totalDaily:trackedSince?Number(visitorTotal?.total||0):null,trackedSince,history:visitorHistory},
+      popular,channels,readersCount:Number(readers?.count||0),referrers:[],notes:['조회수는 한국 시간 기준이며 30분 내 같은 페이지 반복과 기본 봇을 제외합니다.','추정 방문 기기는 일별 IP·브라우저 조합의 비공개 HMAC 집계입니다. 공유 회선, IP 변경, VPN 등으로 실제 사람 수와 다를 수 있습니다.','일별 추정 방문 기기 합계는 날짜를 넘긴 중복을 제거한 전체 순방문자가 아닙니다.','페이지·유입 유형은 새 추적 시작 후의 최근 30일 데이터만 표시합니다. 직접 유입에는 내부 이동이 포함됩니다.']});
   }
   if(section==='settings'){
     if(!['GET','PUT'].includes(method))cmsError(405,'허용되지 않은 요청입니다.','method_not_allowed');

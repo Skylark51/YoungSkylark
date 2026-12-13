@@ -99,11 +99,34 @@ async function showPanel(name,skipCheck=false){
  }catch(e){fail(e,true);}
 }
 async function dashboard(){
- const stats=await api('/api/admin/stats');await loadPosts();const v=stats.views||{},metrics=$('dashboard-metrics');metrics.replaceChildren();
- [['오늘 조회수',v.today],['어제 조회수',v.yesterday],['누적 조회수',v.total],['공개 글',S.posts.filter(p=>p.status==='published').length]].forEach(([name,value])=>{const n=el('div','dash-metric');n.append(el('span','',name),el('strong','',typeof value==='number'?value.toLocaleString('ko-KR'):'—'));metrics.append(n);});
- const chart=$('stats-chart');chart.replaceChildren();const history=Array.isArray(v.history)?v.history.slice(-14):[];const max=Math.max(1,...history.map(x=>Number(x.views)||0));if(!history.length)chart.append(empty('조회 데이터가 아직 없습니다.'));
+ const stats=await api('/api/admin/stats');await loadPosts();
+ const v=stats.views||{},visitor=stats.visitors||{},metrics=$('dashboard-metrics'),visitorMetrics=$('visitor-metrics');
+ const number=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value.toLocaleString('ko-KR'):'—';
+ function cards(host,values){host.replaceChildren();values.forEach(([name,value])=>{const node=el('div','dash-metric');node.append(el('span','',name),el('strong','',number(value)));host.append(node);});}
+ cards(metrics,[['오늘 조회수',v.today],['어제 조회수',v.yesterday],['누적 조회수',v.total],['공개 글',S.posts.filter(p=>p.status==='published').length]]);
+ cards(visitorMetrics,[['오늘 추정 방문 기기',visitor.today],['어제 추정 방문 기기',visitor.yesterday],['일별 추정 방문 기기 합계',visitor.totalDaily],['활성 등록 독자',stats.readersCount]]);
+ let tracked='';
+ if(visitor.trackedSince){const start=new Date(visitor.trackedSince);if(!Number.isNaN(start.getTime()))tracked=start.toLocaleDateString('ko-KR',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'});}
+ $('visitor-tracking-since').textContent=tracked?'방문 기기·유입 집계 시작일: '+tracked+' · 한국 시간 기준':'방문 기기·유입 집계는 데이터 수집이 시작되면 표시됩니다.';
+ const chart=$('stats-chart');chart.replaceChildren();const history=Array.isArray(v.history)?v.history.slice(-14):[];
+ const max=Math.max(1,...history.map(x=>Number(x.views)||0));if(!history.length)chart.append(empty('조회 데이터가 아직 없습니다.'));
  history.forEach(x=>{const bar=el('div','chart-bar');bar.style.height=Math.max(1,(Number(x.views)||0)/max*100)+'%';bar.title=x.date+' · '+x.views+'회';bar.setAttribute('aria-label',bar.title);chart.append(bar);});
- const recent=$('recent-posts');recent.replaceChildren();S.posts.slice().sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,5).forEach(p=>{const b=el('button','recent-link',p.title);b.append(el('span','',labels[p.status]+' · '+niceDate(p.updatedAt)));b.addEventListener('click',()=>openPost(p.id));recent.append(b);});if(!recent.children.length)recent.append(empty('첫 글을 작성해 보세요.'));
+ const recent=$('recent-posts');recent.replaceChildren();
+ S.posts.slice().sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt))).slice(0,5).forEach(p=>{const button=el('button','recent-link',p.title);button.append(el('span','',labels[p.status]+' · '+niceDate(p.updatedAt)));button.addEventListener('click',()=>openPost(p.id));recent.append(button);});
+ if(!recent.children.length)recent.append(empty('첫 글을 작성해 보세요.'));
+ const popular=$('popular-pages');popular.replaceChildren();
+ const pages=Array.isArray(stats.popular)?stats.popular:[];
+ if(!pages.length)popular.append(empty('집계가 시작되면 인기 페이지가 표시됩니다.'));
+ pages.slice(0,10).forEach((page,index)=>{const row=el('div','stat-ranking-row'),rank=el('span','stat-rank',String(index+1)),info=el('div','stat-ranking-info');
+ let url;try{url=new URL(page.path,location.origin);if(url.origin!==location.origin)url=null;}catch(_){url=null;}
+ const title=url?el('a','',page.title||page.path):el('span','',page.title||page.path||'이름 없는 페이지');
+ if(url){title.href=url.pathname+url.search;title.target='_blank';title.rel='noopener';}
+ info.append(title,el('span','stat-path',page.path||''));row.append(rank,info,el('strong','stat-ranking-count',number(page.views)+'회'));popular.append(row);});
+ const channels=$('traffic-channels');channels.replaceChildren();
+ const names={direct:'직접·내부이동',search:'검색',social:'소셜',referral:'외부 사이트'},channelData=(Array.isArray(stats.channels)?stats.channels:[]).filter(c=>Object.hasOwn(names,c.channel));
+ if(!channelData.length)channels.append(empty('집계가 시작되면 유입 채널이 표시됩니다.'));
+ const channelMax=Math.max(1,...channelData.map(c=>Number(c.views)||0));
+ channelData.forEach(channel=>{const row=el('div','channel-row'),heading=el('div','channel-heading');heading.append(el('span','',names[channel.channel]),el('strong','',number(channel.views)+'회'));const track=el('div','channel-track'),bar=el('div','channel-bar');bar.style.width=Math.max(0,Number(channel.views)||0)/channelMax*100+'%';track.append(bar);row.append(heading,track);channels.append(row);});
 }
 
 function kstInput(value){if(!value)return '';const d=new Date(value);return Number.isNaN(d.getTime())?'':new Date(d.getTime()+9*3600000).toISOString().slice(0,16);}
