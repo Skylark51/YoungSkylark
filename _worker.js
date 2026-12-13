@@ -1,3 +1,4 @@
+import { handleResearch } from './cms-research.js';
 import { handleDiscoveryFeeds } from './sitemap-public.js';
 import { queryPosts,getPortalData,getPostDiscovery,getSiteConfig } from './cms-query.js';
 import { handleStorage } from './cms-storage.js';
@@ -406,8 +407,9 @@ export default {
     try{if(!/^\/(?:tag|category|series)\//.test(url.pathname))url.pathname=decodeURIComponent(url.pathname).replace(/\/{2,}/g,'/');else decodeURIComponent(url.pathname);}catch{return json({error:'The URL is invalid.',code:'invalid_url'},400);}
     const admin=/^\/admin(?:\.html)?(?:\/|$)/.test(url.pathname)||/^\/api\/admin(?:\/|$)/.test(url.pathname);
     try{
-      if(/^\/(?:cms-(?:backend|query|storage|platform|metrics|public|audit)|google-integrations|sitemap-public|portal-public|worker-test|.*(?:schema|migration|test|setup))\.(?:js|mjs|sql|md)$/.test(url.pathname)||url.pathname==='/_worker.js')fail(404,'페이지를 찾을 수 없습니다.','not_found');
+      if(/^\/(?:cms-(?:backend|query|storage|platform|metrics|public|audit|research)|research-data|google-integrations|sitemap-public|portal-public|worker-test|.*(?:schema|migration|test|setup))\.(?:js|mjs|sql|md)$/.test(url.pathname)||url.pathname==='/_worker.js')fail(404,'페이지를 찾을 수 없습니다.','not_found');
       const featureContext={validatePost,json,getPortalData:params=>getPortalData(env,params),getPostDiscovery:post=>getPostDiscovery(env,post),getPublicPost:(slug,options)=>publicPostRecord(database(env),slug,mapPost,options),renderPost:async post=>decoratePost(post,renderPost(post),await getPostDiscovery(env,post),await getSiteConfig(env.DB)),authenticate:(req)=>authenticate(req,env),readAdminJSON:requestJSON,verifyPassword:verifyPostPassword};
+      const researchResponse=await handleResearch(request,env,url,featureContext);if(researchResponse)return researchResponse;
       const feature=await handlePublicFeatures(request,env,url,featureContext);if(feature)return feature;
       if(admin){for(const handler of [handleStorage,handleMetrics,handlePlatform]){const result=await handler(request,env,url,featureContext);if(result)return result;}const extra=await adminExtraRoutes(request,env,url,{...featureContext,json,kstDay});if(extra)return extra;return await handleAdmin(request,env,url);}
       if(url.pathname.startsWith('/media/'))return await publicMedia(request,env,url,mapPost,canReadPost);

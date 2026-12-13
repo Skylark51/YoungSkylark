@@ -1,3 +1,4 @@
+import { getResearch } from './cms-research.js';
 import { auditPostContent } from './cms-audit.js';
 import { queryPosts,queryCategories,queryTags,querySeries,queriedPost,getSiteConfig,normalizeSiteConfig } from './cms-query.js';
 import { preparePostDetails,detailUpsert } from './cms-backend.js';
@@ -53,7 +54,7 @@ export async function handlePlatform(request,env,url,context){
   if(method!=='GET')platformError(405,'허용되지 않은 요청입니다.');
   const result=await queryPosts(db,{...listParams(url),limit:Math.min(Number(url.searchParams.get('limit')||100),100)},{admin:true,includeBody:true}),posts=result.posts.map(backupPost);
   if(path.endsWith('/export'))return respond({posts,total:result.total,nextCursor:result.nextCursor});
-  const files=await mediaList(db,{limit:200,cursor:url.searchParams.get('mediaCursor')||''});return respond({backup:{categories:await queryCategories(db,{admin:true}),series:await querySeries(db,{admin:true}),config:await getSiteConfig(db),templates:(await db.prepare('SELECT id,name,body,format FROM cms_templates ORDER BY name LIMIT 200').all()).results||[],restoreScope:'posts-only; metadata is included for manual recreation',schemaVersion:1,exportedAt:new Date().toISOString(),posts,media:files.media,downloadManifest:files.media.map(m=>({id:m.id,name:m.name,url:m.privateUrl,storage:m.storage})),mediaNextCursor:files.nextCursor,includesBinaryFiles:false},total:result.total,nextCursor:result.nextCursor});
+  const files=await mediaList(db,{limit:200,cursor:url.searchParams.get('mediaCursor')||''});return respond({backup:{research:await getResearch(db),categories:await queryCategories(db,{admin:true}),series:await querySeries(db,{admin:true}),config:await getSiteConfig(db),templates:(await db.prepare('SELECT id,name,body,format FROM cms_templates ORDER BY name LIMIT 200').all()).results||[],restoreScope:'posts-only; metadata is included for manual recreation',schemaVersion:1,exportedAt:new Date().toISOString(),posts,media:files.media,downloadManifest:files.media.map(m=>({id:m.id,name:m.name,url:m.privateUrl,storage:m.storage})),mediaNextCursor:files.nextCursor,includesBinaryFiles:false},total:result.total,nextCursor:result.nextCursor});
  }
  if(path==='/api/admin/restore'||path==='/api/admin/posts/import'){
   if(method!=='POST')platformError(405,'허용되지 않은 요청입니다.');const data=await context.readAdminJSON(request,session),input=applyRequestPosts(data),restore=path.endsWith('/restore'),mode=restore?(data.mode||'dry-run'):'import';if(restore&&!['dry-run','apply'].includes(mode))platformError(422,'복원 모드를 확인해 주세요.');

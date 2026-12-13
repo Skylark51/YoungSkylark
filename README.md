@@ -55,3 +55,9 @@ Ad placements are independently addressable at article top, middle, bottom and s
 worker-test.mjs and cms-public-test.mjs use an in-memory SQLite database and generated test signing keys. They exercise authentication, CSRF, publication access, CRUD, conflicts, archive/restore, search and feed/sitemap privacy. Platform tests cover large collections and R2 upload/quota behavior. google-integrations-test.mjs verifies API contracts, date/ID validation, token caching and secret-safe errors without production credentials. toolkit-test.mjs checks independent numeric reference values, edge cases, every catalogue example and all 40 links.
 
 No credentials belong in this repository. Keep backups, source manuscripts and personal working files out of public commits.
+
+## Research and publication management
+
+The Korean administrator includes 연구·논문 관리. Research profile fields, ordered publications, individual author underlines, impact factors with JIF years and sources, and TOC image selection/uploads are stored in the existing D1 cms_settings record research-content. The original six publications are the initial fallback. Saving uses an optimistic version check and immediately updates the server-rendered /research page. Public text keeps real sub/sup markup and publication typography. No database schema migration is required.
+
+TOC uploads use the existing authenticated R2 multipart uploader and must be JPEG, PNG, WebP or GIF, at most 20 MiB. A saved visible publication grants public image access; unsaved or hidden-only TOC images remain private unless an independently public post also references them. Hidden publications remain in the administrator. Research data is included in backup metadata; automatic article restore does not overwrite this profile. research-test.mjs covers authentication, CSRF, conflicts, ordering, formatting, unsafe input and media access.

@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import {webcrypto} from 'node:crypto';
+import {context,sqlite,db,env,call} from './worker-test.mjs';
+let count=0;const eq=(a,b)=>{assert.equal(a,b);count++;};
+eq((await call('/api/admin/research',{jwtOverride:''})).status,401);
+let initial=(await(await call('/api/admin/research')).json()).research;eq(initial.version,0);eq(initial.publications.length,6);for(const p of initial.publications)eq(p.authors.filter(a=>a.underline).length,1);
+const copy=x=>JSON.parse(JSON.stringify(x));let doc=copy(initial);doc.profile.introHTML='<em>Research introduction</em><script>alert(1)</script><img src=x onerror=bad()> H<sub>2</sub>O';
+eq((await call('/api/admin/research',{method:'PUT',csrfOverride:'bad',body:{version:0,research:doc}})).status,403);
+eq((await call('/api/admin/research',{method:'PUT',origin:'https://evil.test',body:{version:0,research:doc}})).status,403);
+const mediaId=webcrypto.randomUUID();sqlite.prepare('INSERT INTO cms_media(id,name,mime,size,data,created_at) VALUES(?,?,?,?,?,?)').run(mediaId,'research-toc.jpg','image/jpeg',4,new Uint8Array([255,216,255,217]),new Date().toISOString());
+eq((await call('/media/'+mediaId,{jwtOverride:''})).status,404);doc.publications[0].toc='/media/'+mediaId;doc.publications[0].paperUrl='10.1021/jacs.6c03292';
+let response=await call('/api/admin/research',{method:'PUT',body:{version:0,research:doc}});eq(response.status,200);let saved=(await response.json()).research;eq(saved.version,1);assert.ok(saved.profile.introHTML.includes('<sub>2</sub>'));assert.ok(!saved.profile.introHTML.includes('alert'));assert.ok(!saved.profile.introHTML.includes('onerror'));eq(saved.publications[0].paperUrl,'https://doi.org/10.1021/jacs.6c03292');
+let html=await(await call('/research',{jwtOverride:''})).text();eq((html.match(/class="publication-item"/g)||[]).length,6);assert.ok(html.includes('<sup>6</sup>'));assert.ok(html.includes('<span class="author-self">Y. Lee</span>'));assert.ok(html.includes('IF 16.6'));eq((await call('/media/'+mediaId,{jwtOverride:''})).status,200);
+eq((await call('/api/admin/research',{method:'PUT',body:{version:0,research:doc}})).status,409);
+let a=copy(saved),b=copy(saved);a.profile.eyebrow='Concurrent A';b.profile.eyebrow='Concurrent B';let races=await Promise.all([call('/api/admin/research',{method:'PUT',body:{version:1,research:a}}),call('/api/admin/research',{method:'PUT',body:{version:1,research:b}})]);eq(races.filter(r=>r.status===200).length,1);eq(races.filter(r=>r.status===409).length,1);
+saved=(await(await call('/api/admin/research')).json()).research;eq(saved.version,2);saved.publications.reverse();const original=saved.publications.find(p=>p.toc==='/media/'+mediaId);original.visible=false;response=await call('/api/admin/research',{method:'PUT',body:{version:2,research:saved}});eq(response.status,200);saved=(await response.json()).research;html=await(await call('/research',{jwtOverride:''})).text();eq((html.match(/class="publication-item"/g)||[]).length,5);assert.ok(html.indexOf('Heme Compound')<html.indexOf('Two-Electron-Induced'));eq((await call('/media/'+mediaId,{jwtOverride:''})).status,404);eq((await call('/api/admin/media/'+mediaId+'/file')).status,200);
+for(const mutate of [p=>p.impactFactor='NaN',p=>p.paperUrl='javascript:alert(1)',p=>p.toc='/media/'+webcrypto.randomUUID(),p=>p.authors=[],p=>p.year=12]){const bad=copy(saved);mutate(bad.publications[0]);eq((await call('/api/admin/research',{method:'PUT',body:{version:3,research:bad}})).status,422);}
+const zipId=webcrypto.randomUUID();sqlite.prepare('INSERT INTO cms_media(id,name,mime,size,data,created_at) VALUES(?,?,?,?,?,?)').run(zipId,'wrong.zip','application/zip',4,new Uint8Array([80,75,3,4]),new Date().toISOString());const bad=copy(saved);bad.publications[0].toc='/media/'+zipId;eq((await call('/api/admin/research',{method:'PUT',body:{version:3,research:bad}})).status,422);
+for(const path of ['/cms-research.js','/research-data.js'])eq((await call(path,{jwtOverride:''})).status,404);
+eq((await(await call('/api/admin/backup')).json()).backup.research.version,3);
+eq((await call('/research',{method:'POST',body:{}})).status,405);
+console.log('Research management checks passed: '+count+' assertions plus formatting, XSS and publication order checks.');
