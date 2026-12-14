@@ -59,5 +59,49 @@ add('time-zones','everyday','Time zone converter','Time zones','globe','Compare 
 add('time-sum','everyday','Duration sum calculator','Time sum','timer','Add hours, minutes and seconds from a list of durations.',[text('data','One duration per line','1:20:30\n45:15\n90','Use H:MM:SS, M:SS, or plain seconds. A leading minus subtracts a duration.')],'Colon components after the first must be less than 60. Fractional seconds are accepted in the final component. Durations can exceed 24 hours.','시간 합산');
 add('unit-converter','everyday','Everyday unit converter','Unit converter','ruler','Convert length, area, volume and mass.',[select('kind','Quantity',[['length','Length'],['area','Area'],['volume','Volume'],['mass','Mass']]),number('value','Value',1,0),select('lengthUnit','Length input unit',[['m','m'],['cm','cm'],['mm','mm'],['km','km'],['in','inch'],['ft','foot'],['yd','yard'],['mi','mile']]),select('areaUnit','Area input unit',[['m2','m^2'],['cm2','cm^2'],['km2','km^2'],['ha','hectare'],['ft2','ft^2'],['acre','acre'],['pyeong','평']]),select('volumeUnit','Volume input unit',[['L','L'],['mL','mL'],['m3','m^3'],['USgal','US gallon'],['UKgal','Imperial gallon'],['UScup','US customary cup']]),select('massUnit','Mass input unit',[['kg','kg'],['g','g'],['mg','mg'],['lb','pound'],['oz','ounce']])],'US customary and Imperial volume units are distinguished. US customary cup = 236.5882365 mL; 평 = 400/121 square metres.','단위 길이 면적 질량 부피');
 add('ratio-scaler','everyday','Recipe & mixture scaler','Ratio scaler','scale','Scale every ingredient or mixture component by the same factor.',[number('from','Original servings / batch size',2,0.000000001),number('to','Target servings / batch size',5,0.000000001),text('data','Name, amount, optional unit','Flour\t200\tg\nWater\t120\tmL\nSalt\t3\tg','Tab-separated rows, no header. Quantities must be nonnegative.')],'Each amount is multiplied by target / original. Units are preserved as labels; no unit or density conversion is performed.','레시피 배합 비율');
+const openings={
+  "energy-converter": "Same energy, different units. Make the numbers speak your language.",
+  "relative-energy": "Which structure has the lowest energy?",
+  "photon-converter": "What does a wavelength tell you about a photon?",
+  "boltzmann-population": "One molecule, several shapes. Which ones dominate?",
+  "eyring-rate": "A small barrier difference. How much could the rate change?",
+  "thermodynamics": "How do heat, entropy and temperature add up?",
+  "equilibrium-constant": "Which side does equilibrium favour?",
+  "reaction-selectivity": "Two pathways compete. What ratio might emerge?",
+  "molarity": "Your next solution starts with the right amount.",
+  "dilution": "From stock bottle to the concentration you need.",
+  "molecular-weight": "What is hiding in a chemical formula?",
+  "reaction-equivalents": "Bring every reagent onto the same scale.",
+  "reaction-yield": "How much product did your reaction deliver?",
+  "ideal-gas": "Pressure, volume, temperature. Find the missing piece.",
+  "pressure-temperature": "Different instruments, different units. Keep them in step.",
+  "compound-interest": "How many times could your money double? Explore the magic of compound interest.",
+  "savings-goal": "What would it take to reach your savings goal?",
+  "cagr": "What yearly growth connects where you started to where you ended?",
+  "inflation": "What might the same money buy in the future?",
+  "loan-payment": "Where does each loan payment go?",
+  "investment-return": "After the fees, what is left?",
+  "percentage": "Discounts, shares and changes. Put a percentage on it.",
+  "number-summary": "What story do your numbers tell?",
+  "uncertainty": "How much uncertainty travels with your answer?",
+  "linear-regression": "Is there a trend in your data?",
+  "interpolation": "What lies between two known points?",
+  "significant-figures": "How many digits should your answer keep?",
+  "number-list": "Messy numbers in. A tidy list out.",
+  "word-counter": "Will your words fit?",
+  "text-cleaner": "Give copied text a fresh start.",
+  "text-diff": "What changed between these two drafts?",
+  "text-case": "The right words, in the right case.",
+  "duplicate-lines": "Keep the lines you need. Leave repetition behind.",
+  "markdown-table": "Turn your spreadsheet into a Markdown table.",
+  "reading-time": "How long will your words take to read or say?",
+  "date-calculator": "How many days stand between two dates?",
+  "time-zones": "Your afternoon might be someone else’s morning.",
+  "time-sum": "Minutes and seconds add up. Let this tool keep count.",
+  "unit-converter": "A familiar number, in the units you need.",
+  "ratio-scaler": "A bigger batch? Keep the proportions right."
+};
+for(const tool of tools)tool.opening=openings[tool.id]||tool.description;
 root.YoungSkylarkCatalog={groups,tools};
 })(globalThis);
+

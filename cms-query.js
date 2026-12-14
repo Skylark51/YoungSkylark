@@ -55,7 +55,7 @@ export async function querySeries(db,{admin=false}={}){
   const counts=(await db.prepare("SELECT json_extract(COALESCE(s.settings_json,'{}'),'$.seriesId') AS series_id,COUNT(*) AS count FROM posts p LEFT JOIN post_settings s ON s.post_id=p.id WHERE "+filter.where+' GROUP BY series_id').bind(...filter.args).all()).results||[],map=new Map(counts.map(row=>[row.series_id,Number(row.count)]));
   return rows.map(row=>({id:row.id,title:row.title,slug:row.slug,description:row.description,sortOrder:Number(row.sort_order||0),count:map.get(row.id)||0}));
 }
-const siteDefaults={siteTitle:'YoungSkylark',tagline:'Knowledge, ideas and everyday resources.',homeLayout:'magazine',featuredPostIds:[],menuItems:[{label:'All posts',url:'/posts',enabled:true},{label:'Research',url:'/research',enabled:true},{label:'Useful Tools',url:'/tools',enabled:true}],sidebarWidgets:['popular','comments','ad','views','clocks','exchange','recentlyRead'],skin:{accent:'#171719',font:'system',density:'comfortable'},seo:{title:'YoungSkylark',description:'Knowledge, ideas and everyday resources.'},subscriptionUrl:''};
+const siteDefaults={siteTitle:'Group Resolution',tagline:'Seeing the world more clearly, together.',homeLayout:'magazine',featuredPostIds:[],menuItems:[{label:'All posts',url:'/posts',enabled:true},{label:'Research',url:'/research',enabled:true},{label:'Useful Tools',url:'/tools',enabled:true}],sidebarWidgets:['popular','comments','ad','views','clocks','exchange','recentlyRead'],skin:{accent:'#171719',font:'system',density:'comfortable'},seo:{title:'Group Resolution',description:'Seeing the world more clearly, together.'},subscriptionUrl:''};
 export function normalizeSiteConfig(input={}){
   if(!input||typeof input!=='object'||Array.isArray(input))queryError(422,'사이트 설정 형식을 확인해 주세요.');
   const text=(value,max,fallback)=>typeof value==='string'?value.slice(0,max):fallback;
@@ -66,10 +66,17 @@ export function normalizeSiteConfig(input={}){
   result.skin={accent:/^#[0-9a-f]{6}$/i.test(input.skin?.accent||'')?input.skin.accent:siteDefaults.skin.accent,font:['system','serif'].includes(input.skin?.font)?input.skin.font:siteDefaults.skin.font,density:['comfortable','compact'].includes(input.skin?.density)?input.skin.density:siteDefaults.skin.density};
   result.seo={title:text(input.seo?.title,150,result.siteTitle),description:text(input.seo?.description,350,result.tagline)};return result;
 }
-export async function getSiteConfig(db){const row=await db.prepare('SELECT value FROM cms_settings WHERE id=?').bind('site-config').first();return normalizeSiteConfig(queryJSON(row?.value||'{}',{}));}
+export async function getSiteConfig(db){
+ const row=await db.prepare('SELECT value FROM cms_settings WHERE id=?').bind('site-config').first(),config=normalizeSiteConfig(queryJSON(row?.value||'{}',{}));
+ if(config.siteTitle==='YoungSkylark')config.siteTitle='Group Resolution';
+ if(config.tagline==='Knowledge, ideas and everyday resources.')config.tagline='Seeing the world more clearly, together.';
+ if(config.seo.title==='YoungSkylark')config.seo.title=config.siteTitle;
+ if(config.seo.description==='Knowledge, ideas and everyday resources.')config.seo.description=config.tagline;
+ return config;
+}
 export async function getPortalData(env,params={}){
   const db=env.DB,listing=await queryPosts(db,params),config=await getSiteConfig(db),categories=await queryCategories(db),tags=await queryTags(db),series=await querySeries(db),pinned=(await queryPosts(db,{pinned:true,pageSize:6})).posts,featured=config.featuredPostIds.length?(await queryPosts(db,{ids:config.featuredPostIds,pageSize:20})).posts:[];
-  const filter=publicSQL(),popularRows=(await db.prepare("SELECT p.id,SUM(v.views) AS views FROM cms_traffic_pages v JOIN posts p ON v.path='/posts/'||p.slug LEFT JOIN post_settings s ON s.post_id=p.id WHERE v.day_kst>=? AND "+filter.where+' GROUP BY p.id ORDER BY views DESC LIMIT 10').bind(new Date(Date.now()-29*86400000).toISOString().slice(0,10),...filter.args).all()).results||[],popularPosts=popularRows.length?(await queryPosts(db,{ids:popularRows.map(row=>row.id),pageSize:10})).posts:[],popular=popularRows.map(row=>({...popularPosts.find(post=>post.id===row.id),views:Number(row.views)})).filter(post=>post.id);
+  const filter=publicSQL(),popularRows=(await db.prepare("SELECT p.id,SUM(v.views) AS views FROM cms_traffic_pages v JOIN posts p ON v.path='/posts/'||p.slug LEFT JOIN post_settings s ON s.post_id=p.id WHERE v.day_kst BETWEEN ? AND ? AND "+filter.where+' GROUP BY p.id ORDER BY views DESC LIMIT 10').bind(new Date(Date.now()+9*3600000-29*86400000).toISOString().slice(0,10),new Date(Date.now()+9*3600000).toISOString().slice(0,10),...filter.args).all()).results||[],popularPosts=popularRows.length?(await queryPosts(db,{ids:popularRows.map(row=>row.id),pageSize:10})).posts:[],popular=popularRows.map(row=>({...popularPosts.find(post=>post.id===row.id),views:Number(row.views)})).filter(post=>post.id);
   const recentComments=(await db.prepare("SELECT c.id,c.author,c.body,c.created_at,p.title,p.slug FROM cms_comments c JOIN posts p ON p.id=c.post_id LEFT JOIN post_settings s ON s.post_id=p.id WHERE c.status='approved' AND "+filter.where+" AND COALESCE(json_extract(COALESCE(s.settings_json,'{}'),'$.allowComments'),1)=1 ORDER BY c.created_at DESC LIMIT 5").bind(...filter.args).all()).results||[];
   const globalGate=publicSQL(),totalPosts=Number((await db.prepare('SELECT COUNT(*) AS n FROM posts p LEFT JOIN post_settings s ON s.post_id=p.id WHERE '+globalGate.where).bind(...globalGate.args).first())?.n||0);
   return {...listing,totalPosts,categories,tags,series,pinned,featured,popular,recentComments:recentComments.map(row=>({id:row.id,author:row.author,body:row.body.slice(0,180),createdAt:row.created_at,title:row.title,slug:row.slug,postSlug:row.slug,url:'/posts/'+row.slug})),config};
@@ -81,3 +88,4 @@ export async function getPostDiscovery(env,post){
   }else for(const [name,op,sort] of [['previous','<','DESC'],['next','>','ASC']]){const row=await env.DB.prepare('SELECT p.*,s.settings_json AS _settings_json,s.format AS _format FROM posts p LEFT JOIN post_settings s ON s.post_id=p.id WHERE '+filter.where+' AND p.published_at'+op+'? ORDER BY p.published_at '+sort+',p.id LIMIT 1').bind(...filter.args,post.publishedAt).first();if(name==='previous')previous=queriedPost(row);else next=queriedPost(row);}
   return {related,previous,next,series};
 }
+

@@ -43,3 +43,8 @@
 .left-rail{background:#171719;color:#f5f5f7;border-right-color:#171719}.left-rail .brand{color:#fff!important}.left-rail .brand-mark rect{fill:#35353b}.left-rail .brand-mark path:first-of-type{fill:#fff}.left-rail .brand-description{color:#b4b4bc}.left-rail .portal-menu{border-bottom-color:#36363d}.left-rail .portal-menu a{color:#c6c6ce}.left-rail .portal-menu a[aria-current],.left-rail .portal-menu a:hover,.left-rail .portal-menu a:focus-visible{color:#fff}.left-rail .portal-menu a[aria-current]{text-decoration:underline;text-underline-offset:4px}.left-rail .category-nav a{color:#c6c6ce}.left-rail .category-nav a:hover,.left-rail .category-nav a[aria-current]{color:#fff;background:#35353b}.left-rail .category-count{color:#a8a8b2}.left-rail .rail-bottom a{color:#b4b4bc}.left-rail .rail-bottom a:hover{color:#fff}
 
 .widget-mobile[hidden],.widget-stack[hidden],.live-widget[hidden]{display:none!important}
+
+/* Group Resolution wordmark and home sections */
+.brand{font-size:20px!important;line-height:1.25;letter-spacing:-.5px;white-space:normal;overflow-wrap:normal}.brand-description{line-height:1.65}.portal-research-link{display:block;margin-top:40px;padding:28px 0;border-block:1px solid #e5e5e8}.portal-research-link h2{font-size:26px;margin:10px 0}.portal-research-link p:not(.eyebrow){font-size:13px;line-height:1.8;color:#73737b}.portal-research-link>a{display:inline-block;margin-top:12px}.portal-popular-main .portal-muted,.portal-latest>.portal-muted{padding:18px 0;line-height:1.8}
+@media(max-width:760px){.mobile-brand{font-size:17px}.portal-intro h1{font-size:38px;overflow-wrap:normal}.portal-research-link h2{font-size:23px}}
+

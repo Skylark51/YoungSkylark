@@ -147,7 +147,7 @@ async function appearance(tab){
  title(headings[tab]||'꾸미기','설정은 공개 홈페이지 구성에 반영됩니다. 저장한 값으로 사이트를 다시 불러와 확인할 수 있습니다.');
  const config=await getConfig(),host=$('ax-body');host.innerHTML='<div class="ax-tabs">'+Object.entries(headings).map(([key,label])=>'<button type="button" data-config-tab="'+key+'" class="secondary '+(key===tab?'selected':'')+'">'+label+'</button>').join('')+'</div><div id="ax-config-fields" class="surface ax-form"></div>';
  host.querySelectorAll('[data-config-tab]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.configTab)));const fields=$('ax-config-fields');
- if(tab==='appearance')fields.innerHTML=formField('사이트 이름','ax-site-title',config.siteTitle||'YoungSkylark')+formField('영문 소개 문구','ax-site-tagline',config.tagline||'')+'<label>콘텐츠 간격<select id="ax-density"><option value="comfortable">여유롭게</option><option value="compact">간결하게</option></select></label>';
+ if(tab==='appearance')fields.innerHTML=formField('사이트 이름','ax-site-title',config.siteTitle||'Group Resolution')+formField('영문 소개 문구','ax-site-tagline',config.tagline||'')+'<label>콘텐츠 간격<select id="ax-density"><option value="comfortable">여유롭게</option><option value="compact">간결하게</option></select></label>';
  else if(tab==='home'){fields.innerHTML='<label>홈 화면 구성<select id="ax-home-layout"><option value="magazine">매거진형</option><option value="list">목록형</option></select></label><label>추천 글 ID · 한 줄에 하나<textarea id="ax-featured" rows="6">'+E((config.featuredPostIds||[]).join('\n'))+'</textarea></label><p class="muted">아래 선택 버튼에서 공개 발행한 글을 골라 추가할 수 있습니다. 추천 글이 없으면 고정 게시물을 사용합니다.</p><button id="ax-featured-picker" class="secondary">발행한 글에서 선택</button>';$('ax-featured-picker').addEventListener('click',()=>featuredPicker());}
  else if(tab==='widgets'){fields.innerHTML='<p class="muted">표시할 사이드바 모듈을 선택합니다. 화살표로 순서를 바꿀 수 있습니다. 검색은 위, 소개는 아래에 표시합니다. 조회수·시계·환율은 처음 선택한 위치의 한 그룹으로 묶고 그룹 안의 순서도 유지합니다.</p>'+[...new Set([...(config.sidebarWidgets||[]).filter(key=>widgetNames[key]),...Object.keys(widgetNames)])].map(key=>'<div class="check-row ax-widget-row" data-widget-row="'+key+'"><label><input type="checkbox" data-widget="'+key+'" '+((config.sidebarWidgets||[]).includes(key)?'checked':'')+'>'+widgetNames[key]+'</label><button type="button" class="secondary" data-widget-up aria-label="'+widgetNames[key]+' 위로">↑</button><button type="button" class="secondary" data-widget-down aria-label="'+widgetNames[key]+' 아래로">↓</button></div>').join('');}
  else if(tab==='menus'){fields.innerHTML='<p class="muted">각 줄을 “표시 이름 | 주소”로 작성합니다. 사이트 내부 경로 또는 HTTPS 주소를 사용할 수 있습니다.</p><textarea id="ax-menu-items" rows="10">'+E((config.menuItems||[]).filter(m=>m.enabled!==false).map(m=>m.label+' | '+m.url).join('\n'))+'</textarea>';}
@@ -229,7 +229,7 @@ async function integrations(){
 }
 async function seo(){
  title('SEO 설정','대표 주소·사이트맵·검색 설명을 관리하고 검색 등록 상태를 확인합니다.');
- const config=await getConfig();$('ax-body').innerHTML='<div class="surface ax-form">'+formField('기본 검색 제목','ax-seo-title',config.seo?.title||config.siteTitle||'YoungSkylark')+'<label>기본 검색 설명<textarea id="ax-seo-description" rows="3">'+E(config.seo?.description||'')+'</textarea></label>'+formField('Google 사이트 소유권 확인 메타 값 · 선택','ax-seo-verification',config.seo?.googleSiteVerification||'')+'<p><a href="/sitemap.xml" target="_blank" rel="noopener">사이트맵 열기 ↗</a> · <a href="/robots.txt" target="_blank" rel="noopener">robots.txt 확인 ↗</a></p><p class="muted">대표 주소는 https://youngskylark.com입니다. 메타 값 저장만으로 Google 계정의 소유권 확인이나 검색 상위 노출이 완료되지는 않습니다.</p><div id="ax-seo-save"></div></div>';
+ const config=await getConfig();$('ax-body').innerHTML='<div class="surface ax-form">'+formField('기본 검색 제목','ax-seo-title',config.seo?.title||config.siteTitle||'Group Resolution')+'<label>기본 검색 설명<textarea id="ax-seo-description" rows="3">'+E(config.seo?.description||'')+'</textarea></label>'+formField('Google 사이트 소유권 확인 메타 값 · 선택','ax-seo-verification',config.seo?.googleSiteVerification||'')+'<p><a href="/sitemap.xml" target="_blank" rel="noopener">사이트맵 열기 ↗</a> · <a href="/robots.txt" target="_blank" rel="noopener">robots.txt 확인 ↗</a></p><p class="muted">대표 주소는 https://youngskylark.com입니다. 메타 값 저장만으로 Google 계정의 소유권 확인이나 검색 상위 노출이 완료되지는 않습니다.</p><div id="ax-seo-save"></div></div>';
  $('ax-seo-save').append(action('검색 설정 저장',async()=>{const next={...config,seo:{...(config.seo||{}),title:$('ax-seo-title').value.trim(),description:$('ax-seo-description').value.trim(),googleSiteVerification:$('ax-seo-verification').value.trim()}};await api('/api/admin/site-config',{method:'PUT',body:JSON.stringify({config:next})});message('검색 설정을 저장했습니다.','success');},'primary'));
 }
 async function audit(){
@@ -327,10 +327,20 @@ function groupedMenu(){
  ['콘텐츠 관리',[['content','전체 글 관리'],['new','새 글 작성'],['posts','글 편집',true],['calendar','예약발행 캘린더'],['categories','카테고리',true],['tags','태그 관리'],['series','연재·시리즈'],['notices','공지',true],['pages','페이지',true],['templates','글쓰기 서식',true]]],
  ['꾸미기',[['home','홈 화면 편집'],['appearance','스킨 설정'],['widgets','사이드바 설정'],['menus','메뉴 관리'],['typography','폰트·색상']]],
  ['독자·미디어',[['comments','댓글 관리',true],['readers','독자 접근 권한',true],['subscriptions','구독 안내'],['media','미디어 보관함',true],['uploads','대용량 업로드']]],
- ['통계·수익',[['dashboard','종합 대시보드',true],['analytics','방문 통계'],['post-stats','게시물별 통계'],['search-stats','검색·유입 분석'],['revenue','광고수익 관리'],['efficiency','콘텐츠 효율']]],
+ ['통계·수익',[['analytics','방문 통계'],['post-stats','게시물별 통계'],['search-stats','검색·유입 분석'],['revenue','광고수익 관리'],['efficiency','콘텐츠 효율']]],
  ['시스템 관리',[['seo','SEO 설정'],['integrations','Google 연동'],['backups','백업·복원'],['audit','콘텐츠 점검'],['settings','기본 글 설정',true]]]
  ];nav.replaceChildren();
- groups.forEach(([label,items])=>{nav.append(n('div','ax-nav-group',label));items.forEach(([key,text,existing])=>{let button=existing?old.get(key):null;if(button){button.replaceChildren(n('span','',text));}else{button=n('button','');button.type='button';button.dataset.extension=key;button.append(n('span','',text));button.addEventListener('click',()=>key==='new'?B.newPost('post'):show(key));}nav.append(button);});});
+ const dashboard=old.get('dashboard');if(dashboard){dashboard.replaceChildren(n('span','','대시보드'));nav.append(dashboard);}
+ groups.forEach(([label,items],index)=>{
+  const group=n('details','admin-nav-section'),summary=n('summary','',label),list=n('div','admin-nav-items');
+  group.append(summary,list);nav.append(group);
+  items.forEach(([key,text,existing])=>{let button=existing?old.get(key):null;
+   if(button){button.replaceChildren(n('span','',text));}else{button=n('button','');button.type='button';button.dataset.extension=key;button.append(n('span','',text));button.addEventListener('click',()=>key==='new'?B.newPost('post'):show(key));}
+   list.append(button);
+  });
+ });
+ nav.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;const selected=button.closest('details');for(const group of nav.querySelectorAll('details'))group.open=group===selected;});
+ new MutationObserver(()=>{const active=nav.querySelector('button.active');if(active?.closest('details'))active.closest('details').open=true;}).observe(nav,{subtree:true,attributes:true,attributeFilter:['class']});
 }
 function init(bridge){
  if(loaded)return;loaded=true;B=bridge;

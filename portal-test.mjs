@@ -13,9 +13,11 @@ let response=await call('/');let html=await response.text();
 ok(response.status===200,'home renders');ok(html.includes('Knowledge, ideas and everyday resources.'),'approved home claim');
 for(const post of hidden)ok(!html.includes(post.title),'hidden or invalid published date excluded from home');
 ok(html.includes('A real published &lt;title&gt;'),'published title escaped');ok(!html.includes('<script>bad</script>'),'comment author escaped');
-ok(html.includes('post-card-image'),'real thumbnail rendered');ok(html.includes('Featured articles'),'configured real featured article rendered');
+ok(html.includes('post-card-image'),'real thumbnail rendered');ok(html.includes('Popular posts'),'real popular articles rendered');
+ok(html.indexOf('class="portal-popular-main"')<html.indexOf('class="portal-latest"'),'popular precedes latest');
+ok(html.indexOf('class="portal-latest"')<html.indexOf('class="portal-research-link"')&&html.indexOf('class="portal-research-link"')<html.indexOf('class="portal-explore"'),'research and tools follow latest');
 ok(!html.includes('How to fix common Excel printing problems'),'report mock articles never published');
-ok(html.indexOf('class="site-search"')<html.indexOf('portal-popular'),'right rail search comes before popular');
+ok(html.indexOf('class="site-search"')<html.indexOf('class="rail-block portal-popular"'),'right rail search comes before sidebar popular');
 response=await call('/','HEAD');ok((await response.text())==='','HEAD home excludes body');
 response=await call('/category/chemistry?page=2');html=await response.text();ok(captured.category==='chemistry'&&captured.page===2,'category and pagination delivered to DB context');ok(html.includes('aria-current="page">2</a>'),'current archive page shown');ok(html.includes('Chemistry'),'DB child category rendered');
 response=await call('/tag/Research%20%26%20data');ok(captured.tag==='Research & data','encoded tag is decoded for the database query');
@@ -24,7 +26,7 @@ for(const route of ['/posts','/writing','/resources','/contact','/categories','/
 response=await call('/search?q=%3Cscript%3E&page=3');html=await response.text();ok(captured.q==='<script>'&&captured.page===3,'search query and page delivered');ok(!html.includes('value="<script>"'),'search query escaped');ok(response.headers.get('x-robots-tag')==='noindex,follow','search page is noindex');
 response=await call('/api/portal/chrome');const chrome=await response.json();ok(chrome.categoriesHtml.includes('Chemistry')&&chrome.sidebarHtml.includes('Recent comments'),'legacy static pages receive live public navigation');
 ok(await call('/energy-converter')===null,'40 calculator routes pass through');ok(await call('/research')===null,'research page and original TOC figures pass through');ok(await call('/','POST')===null,'mutations pass through to backend');
-response=await call('/', 'GET', {});html=await response.text();ok(html.includes('A new place for useful ideas.'),'no-post homepage shows honest empty state');ok(!html.includes('Featured articles'),'no fabricated featured section');
+response=await call('/', 'GET', {});html=await response.text();ok(html.includes('New writing on chemistry, computing and mathematics is on its way.'),'no-post homepage shows honest empty state');ok(!html.includes('Featured articles'),'no fabricated featured section');
 const cyc=renderCategories([{id:'a',name:'A',slug:'a',parentId:'b'},{id:'b',name:'B',slug:'b',parentId:'a'}]);ok(cyc.includes('All posts'),'cyclic taxonomy does not recurse forever');
 ok(portalURL('javascript:alert(1)','')==='','unsafe URL scheme rejected');ok(portalConfig({sidebarWidgets:[null,'unknown','views'],menuItems:[null,{}],skin:{accent:'red;}</style><script>',font:'other'}}).skin.accent==='#171719','unsafe skin values rejected');
 const legacy=renderSite('Legacy tool','A description','<div id="calculator">Preserved body</div>','tools',[], '<p>Tool help</p>');ok(legacy.includes('id="calculator"')&&legacy.includes('Tool help'),'six-argument tool template contract preserved');
@@ -49,3 +51,4 @@ ok(reordered.indexOf('portal-about')>reordered.indexOf('portal-popular'),'about 
 ok((reordered.match(/class="portal-live-widgets"/g)||[]).length===1,'live utilities share one ordered group');
 ok(!renderPortalSidebar({config:{sidebarWidgets:[]}}).includes('portal-live-widgets'),'all disabled live widgets omit their host');
 console.log('portal checks passed: '+checks);
+

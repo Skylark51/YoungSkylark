@@ -288,3 +288,11 @@ async function start(){
 }
 start();
 })();
+(function(){
+ const toolbar=document.getElementById('rich-toolbar');if(!toolbar)return;
+ const rows=[...toolbar.querySelectorAll('.toolbar-row')],tabs=document.createElement('div');tabs.className='editor-tool-tabs';tabs.setAttribute('role','group');tabs.setAttribute('aria-label','편집 도구 분류');
+ [['글쓰기',1],['삽입',0],['문단과 배치',2]].forEach(([label,index],i)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.setAttribute('aria-pressed',String(i===0));b.addEventListener('click',()=>{rows.forEach((row,j)=>row.hidden=j!==index);tabs.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));});tabs.append(b);});
+ rows.forEach((row,i)=>row.hidden=i!==1);toolbar.prepend(tabs);
+ const surface=document.getElementById('rich-surface');
+ surface.addEventListener('keydown',event=>{if(!(event.ctrlKey||event.metaKey)||event.altKey)return;const command=event.key===','?'subscript':event.key==='.'?'superscript':null;if(command){event.preventDefault();toolbar.querySelector('[data-command="'+command+'"]')?.click();}});
+})();

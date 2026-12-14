@@ -450,7 +450,7 @@ export default {
       if(url.pathname==='/feed.xml'||url.pathname==='/rss.xml'){
         const posts=(await publicPosts(database(env))).filter(post=>post.settings.allowSearch).slice(0,50);
         const items=posts.map(post=>'<item><title>'+xml(post.title)+'</title><link>'+xml(SITE_ORIGIN+'/posts/'+post.slug)+'</link><guid>'+xml(SITE_ORIGIN+'/posts/'+post.slug)+'</guid><description>'+xml(post.excerpt||'')+'</description><pubDate>'+xml(new Date(post.publishedAt||post.createdAt).toUTCString())+'</pubDate></item>').join('');
-        return new Response('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>YoungSkylark</title><link>'+SITE_ORIGIN+'</link><description>Research notes and writing</description>'+items+'</channel></rss>',{headers:{'content-type':'application/rss+xml; charset=utf-8','cache-control':'public,max-age=0,must-revalidate'}});
+        return new Response('<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>Group Resolution</title><link>'+SITE_ORIGIN+'</link><description>Research notes and writing</description>'+items+'</channel></rss>',{headers:{'content-type':'application/rss+xml; charset=utf-8','cache-control':'public,max-age=0,must-revalidate'}});
       }
       if(url.pathname==='/sitemap.xml'){
         const paths=['/','/research','/writing','/tools','/energy-converter','/relative-energy','/photon-converter','/boltzmann-population','/eyring-rate','/thermodynamics','/equilibrium-constant','/reaction-selectivity','/molarity','/dilution','/molecular-weight','/reaction-equivalents','/reaction-yield','/ideal-gas','/pressure-temperature','/compound-interest','/savings-goal','/cagr','/inflation','/loan-payment','/investment-return','/percentage','/number-summary','/uncertainty','/linear-regression','/interpolation','/significant-figures','/number-list','/word-counter','/text-cleaner','/text-diff','/text-case','/duplicate-lines','/markdown-table','/reading-time','/date-calculator','/time-zones','/time-sum','/unit-converter','/ratio-scaler','/mean-vs-median','/about','/privacy'],posts=env.DB?(await publicPosts(env.DB)).filter(post=>post.settings.allowSearch):[];
@@ -467,3 +467,4 @@ export default {
     }
   }
 };
+
