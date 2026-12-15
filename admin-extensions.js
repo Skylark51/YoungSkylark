@@ -178,14 +178,46 @@ function statsControls(){
  return '<div class="ax-filters"><label>기간<select id="ax-stats-period"><option value="day">오늘</option><option value="week">최근 7일</option><option value="month" selected>최근 30일</option><option value="year">올해</option><option value="all">전체</option><option value="custom">직접 지정</option></select></label><label>시작일<input id="ax-stats-from" type="date"></label><label>종료일<input id="ax-stats-to" type="date"></label><label>글 ID · 선택<input id="ax-stats-post" placeholder="개별 글만 보려면 입력"></label><button id="ax-stats-load" class="primary">통계 보기</button></div>';
 }
 function statsParams(){const p=new URLSearchParams(),period=$('ax-stats-period').value;if(period==='custom'){if(!$('ax-stats-from').value||!$('ax-stats-to').value)throw new Error('시작일과 종료일을 선택해 주세요.');if($('ax-stats-from').value>$('ax-stats-to').value)throw new Error('종료일은 시작일보다 나중이어야 합니다.');p.set('from',$('ax-stats-from').value);p.set('to',$('ax-stats-to').value);}else p.set('period',period);if($('ax-stats-post').value.trim())p.set('postId',$('ax-stats-post').value.trim());return p;}
+async function searchKeywords(host,range,postId){
+ const section=n('section','surface ax-section');section.setAttribute('aria-label','Google 검색 유입 검색어');
+ const content=n('div');content.setAttribute('aria-live','polite');section.append(n('h2','','Google 검색 유입 검색어'),content);host.prepend(section);
+ content.append(n('p','muted','검색어 보고서를 불러오는 중…'));
+ try{
+  const today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Los_Angeles'}),end=range.to<today?range.to:today;
+  const earliest=new Date(Date.parse(end+'T00:00:00Z')-400*86400000).toISOString().slice(0,10),start=range.from>earliest?range.from:earliest;
+  if(start>end){content.replaceChildren(empty('선택한 기간은 Search Console 보고 날짜보다 이후입니다. 이전 기간을 선택해 주세요.'));return;}
+  const params=new URLSearchParams({service:'search-console',start,end,view:'keywords'});
+  if(postId){const {post}=await api('/api/admin/posts/'+encodeURIComponent(postId));if(!post?.slug)throw new Error('선택한 글의 주소를 확인해 주세요.');params.set('page','https://youngskylark.com/posts/'+post.slug);}
+  const data=await api('/api/admin/integrations/google/report?'+params);content.replaceChildren();
+  content.append(n('p','muted small',start+' ~ '+end+' · Google 웹 검색 · Search Console 날짜 기준 (미국 태평양 시간)'));
+  if(start!==range.from||end!==range.to)content.append(n('p','muted small','검색어 조회 기간은 위 날짜로 조정했어요. 한 번에 최대 401일을 조회해요.'));
+  if(data.status!=='connected'){
+   content.append(empty('Search Console 계정 연결이 필요해요. 연결 후 검색어와 유입된 글을 여기에 표시해요.'),n('p','muted',(data.missing||[]).join(' · ')));
+   const link=n('a','','Search Console에서 사이트 확인');link.href='https://search.google.com/search-console?resource_id='+encodeURIComponent('sc-domain:youngskylark.com');link.target='_blank';link.rel='noopener noreferrer';content.append(link);return;
+  }
+  content.append(n('p','muted small','Google에서 제공한 검색어별 집계예요. 개별 방문자와 연결하지 않으며, 익명화된 검색어는 제외돼요. 최신 날짜는 데이터 반영을 기다릴 수 있어요.'));
+  if(data.truncated)content.append(n('p','message','상위 25,000행을 표시하고 있어요. 기간이나 글을 좁히면 더 자세히 확인할 수 있어요.'));
+  const rows=(data.rows||[]).map(row=>({...row,query:row.dimensions?.query||'—',page:row.dimensions?.page||'—'}));
+  if(!rows.length){content.append(empty('이 기간에 Google이 제공한 검색어 데이터가 없어요.'));return;}
+  const label=n('label','ax-form','검색어 또는 유입 페이지 찾기'),input=n('input');input.type='search';label.append(input);const results=n('div'),pages=n('div','ax-pagination');content.append(label,results,pages);let current=1;
+  function render(){
+   const needle=input.value.trim().toLocaleLowerCase(),filtered=rows.filter(row=>!needle||(row.query+' '+row.page).toLocaleLowerCase().includes(needle)),total=Math.max(1,Math.ceil(filtered.length/50));current=Math.min(current,total);results.replaceChildren();pages.replaceChildren();
+   const wrap=n('div','ax-keyword-table');wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','검색어별 유입 보고서');
+   if(filtered.length){wrap.append(table([{key:'query',label:'검색어'},{key:'page',label:'유입 페이지'},{key:'clicks',label:'클릭',format:v=>metric(v)},{key:'impressions',label:'노출',format:v=>metric(v)},{key:'ctr',label:'클릭률',format:v=>typeof v==='number'?metric(v*100,'%'):'—'},{key:'position',label:'평균 순위',format:v=>metric(v)}],filtered.slice((current-1)*50,current*50)));results.append(wrap);}else results.append(empty('일치하는 검색어 또는 페이지가 없어요.'));
+   const previous=action('이전',()=>{current--;render();}),next=action('다음',()=>{current++;render();});previous.disabled=current<=1;next.disabled=current>=total;pages.append(previous,n('span','',metric(filtered.length)+'행 · '+current+' / '+total),next);
+  }
+  input.addEventListener('input',()=>{current=1;render();});render();
+ }catch(error){content.replaceChildren(n('p','message',errorMessage(error)),action('검색어 다시 불러오기',()=>{section.remove();return searchKeywords(host,range,postId);}));}
+}
 async function analytics(mode){
  title(mode==='post-stats'?'게시물별 통계':mode==='search-stats'?'검색·유입 분석':'방문 통계','수집한 기간의 실제 조회수와 접속 정보를 보여줍니다. 집계 이전 데이터는 추정해 채우지 않습니다.');
  $('ax-body').innerHTML=statsControls()+'<div id="ax-analytics-result"></div>';
- async function load(){const stats=await api('/api/admin/stats?'+statsParams()),host=$('ax-analytics-result');host.replaceChildren();
+ let request=0;
+ async function load(){const version=++request,params=statsParams(),stats=await api('/api/admin/stats?'+params),host=$('ax-analytics-result');if(version!==request||!host)return;host.replaceChildren();
  const cards=n('div','dashboard-metrics');[['조회수',stats.views?.periodTotal],['오늘 조회수',stats.views?.today],['추정 방문 기기 · 오늘',stats.visitors?.today],['활성 등록 독자',stats.readersCount]].forEach(([label,value])=>{const c=n('div','dash-metric');c.append(n('span','',label),n('strong','',metric(value)));cards.append(c);});host.append(cards,n('p','muted small','일별 추정 방문 기기는 서로 다른 기기·브라우저를 같은 사람으로 판별하지 않습니다. 시작일: '+date(stats.trackedSince||stats.views?.trackedSince||stats.visitors?.trackedSince)));
  const groups=mode==='post-stats'?[['게시물별 조회수',stats.byPost,[{key:'title',label:'글 제목'},{key:'path',label:'주소'},{key:'views',label:'조회수',format:v=>metric(v)}]],['카테고리별 조회수',stats.byCategory,[{key:'name',label:'카테고리'},{key:'views',label:'조회수',format:v=>metric(v)}]]]:mode==='search-stats'?[['검색엔진',stats.searchEngines,[{key:'name',label:'검색엔진'},{key:'views',label:'조회수',format:v=>metric(v)}]],['외부 유입 주소',stats.referrers,[{key:'host',label:'외부 호스트'},{key:'views',label:'조회수',format:v=>metric(v)}]]]:[['국가별 유입',stats.countries,[{key:'name',label:'국가'},{key:'views',label:'조회수',format:v=>metric(v)}]],['기기별 유입',stats.devices,[{key:'name',label:'기기'},{key:'views',label:'조회수',format:v=>metric(v)}]]];
  groups.forEach(([label,data,cols])=>{const section=n('section','surface ax-section');section.append(n('h2','',label));section.append(Array.isArray(data)&&data.length?table(cols,data):empty('집계된 데이터가 아직 없습니다.'));host.append(section);});
- if(mode==='search-stats')host.append(n('p','muted','검색어와 검색 노출·클릭은 Search Console API 연결이 필요합니다. 웹사이트 유입 주소만으로 검색어를 만들어 표시하지 않습니다.'));
+ if(mode==='search-stats')searchKeywords(host,stats.range,params.get('postId'));
  }
  $('ax-stats-load').addEventListener('click',()=>load().catch(e=>message(errorMessage(e))));await load();
 }

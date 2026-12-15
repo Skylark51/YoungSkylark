@@ -4,3 +4,5 @@
 @media(max-width:600px){.admin-shell{display:block}.ax-nav-group{display:none}.admin-sidebar nav button{padding:8px 9px;white-space:nowrap}.admin-sidebar nav button span{font-size:10px}.ax-filters label{flex-basis:calc(50% - 10px);min-width:100px}.ax-filters button{font-size:11px}.ax-row{padding:13px;gap:10px}.ax-bulk{padding:12px;gap:8px}.ax-bulk select{max-width:155px}.ax-table-actions{display:block}.ax-table-actions button{margin:3px 0}.ax-title-button{font-size:11px}.ax-google-shortcut{float:none;display:block;width:100%;margin:0 0 14px}.ax-upload-queue{right:15px;bottom:15px}.ax-pagination{gap:12px}.ax-section{padding:17px}}
 
 .ax-widget-row{display:flex;align-items:center;gap:8px}.ax-widget-row>label{flex:1;display:flex;align-items:center;gap:8px}.ax-widget-row button{padding:5px 10px}
+.ax-keyword-table{overflow-x:auto;margin-top:16px}.ax-keyword-table .ax-table{min-width:680px}.ax-keyword-table td:nth-child(2){max-width:320px;overflow-wrap:anywhere}.ax-keyword-table th:nth-child(n+3),.ax-keyword-table td:nth-child(n+3){text-align:right;white-space:nowrap}
+

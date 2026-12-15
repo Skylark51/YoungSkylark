@@ -33,6 +33,10 @@ GA4는 해당 속성의 열람 권한과 실제 사이트 태그 설정이 별�
 
 보고서 조회 경로는 관리자 인증이 필요한 /api/admin/integrations/google/report 입니다. service는 ga4, search-console, adsense 중 하나이며 start와 end는 YYYY-MM-DD입니다. 최대 조회 기간은 양 끝 날짜를 포함해 401일입니다.
 
+관리자의 통계·수익 → 검색·유입 분석에서 Google 검색어, 유입 페이지, 클릭, 노출, 클릭률과 평균 순위를 직접 조회합니다. 화면의 기간과 글 ID 필터를 적용하며, 검색어 표는 Search Console의 미국 태평양 날짜 기준을 표시합니다. 전체 등 긴 기간은 최대 401일로 조정하고 실제 조회 날짜를 안내합니다. 사이트에서 수집한 방문 통계는 한국 날짜 기준을 유지합니다.
+
+검색어 조회는 `service=search-console&view=keywords`로 요청하며 Google에 query/page 차원으로 집계를 요청합니다. 선택적 `page`는 이 사이트의 HTTPS 페이지 주소만 허용하고 Google의 정확한 page 필터에 전달합니다. 검색어 또는 유입 페이지 검색과 50행 단위 페이지 이동을 지원합니다. 상위 25,000행 제한 도달 시 안내를 표시합니다. 검색어는 방문자 식별 정보와 연결하지 않습니다. Google 인증이 없으면 연결 안내를, Google이 행을 반환하지 않으면 데이터 없음 상태를 표시합니다.
+
 GA4 사용자·세션 지표는 여러 차원의 행을 단순히 합산하면 중복될 수 있습니다. Search Console은 익명화된 검색어와 상위 행 제한 때문에 합계가 전체 실적과 다를 수 있습니다. AdSense는 youngskylark.com에 해당하는 추정 수익을 KRW로 요청하며 정산액과 다를 수 있습니다. 서비스별 시간대와 데이터 지연을 고려하세요.
 
 ## 광고 활성화
@@ -40,3 +44,4 @@ GA4 사용자·세션 지표는 여러 차원의 행을 단순히 합산하면 �
 관리자 광고 설정에는 실제 게시자 ID와 상단·중간·하단·사이드바 광고 단위 ID를 사용합니다. 승인되지 않은 계정 ID나 예시 ID를 넣지 않습니다. 광고 승인과 해당 지역에 필요한 Google 인증 동의 메시지를 설정한 뒤 활성화합니다. 관리자와 비공개 미리보기에는 광고를 표시하지 않습니다.
 
 공식 문서: [GA4 보고서](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport), [Search Console 실적](https://developers.google.com/webmaster-tools/v1/searchanalytics/query), [AdSense 보고서](https://developers.google.com/adsense/management/reference/rest/v2/accounts.reports/generate), [Google OAuth](https://developers.google.com/identity/protocols/oauth2/web-server).
+
