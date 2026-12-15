@@ -45,3 +45,9 @@ GA4 사용자·세션 지표는 여러 차원의 행을 단순히 합산하면 �
 
 공식 문서: [GA4 보고서](https://developers.google.com/analytics/devguides/reporting/data/v1/rest/v1beta/properties/runReport), [Search Console 실적](https://developers.google.com/webmaster-tools/v1/searchanalytics/query), [AdSense 보고서](https://developers.google.com/adsense/management/reference/rest/v2/accounts.reports/generate), [Google OAuth](https://developers.google.com/identity/protocols/oauth2/web-server).
 
+
+## YoungSkylark Search Console 구성
+
+사이트 속성은 `sc-domain:youngskylark.com`입니다. 전용 Google Cloud 프로젝트는 `youngskylark-search`이며 Google Search Console API를 사용합니다. OAuth 앱은 `YoungSkylark Search Analytics`, 웹 클라이언트는 `YoungSkylark Search Console`이고 권한은 `webmasters.readonly`입니다. OAuth 앱의 프로덕션 게시 상태를 유지합니다.
+
+Cloudflare Pages의 `youngskylark.com` 프로덕션에는 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GSC_REFRESH_TOKEN`을 암호화된 비밀로, `GSC_SITE_URL`을 사이트 속성 텍스트로 설정합니다. 변수 변경은 다음 배포부터 적용됩니다. 실제 ID, 비밀, 토큰은 이 문서에 기록하지 않습니다.
