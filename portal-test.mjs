@@ -48,7 +48,22 @@ const reordered=renderPortalSidebar({config:{sidebarWidgets:['subscribe','exchan
 ok(reordered.indexOf('site-search')<reordered.indexOf('subscription-block'),'search always precedes configurable widgets');
 ok(reordered.indexOf('subscription-block')<reordered.indexOf('portal-live-widgets')&&reordered.indexOf('portal-live-widgets')<reordered.indexOf('Recent comments')&&reordered.indexOf('Recent comments')<reordered.indexOf('portal-popular'),'configured sidebar order is rendered');
 ok(reordered.indexOf('portal-about')>reordered.indexOf('portal-popular'),'about always follows configurable widgets');
-ok((reordered.match(/class="portal-live-widgets"/g)||[]).length===1,'live utilities share one ordered group');
+ok((reordered.match(/class="portal-live-widgets"/g)||[]).length===3,'live utilities have independent slots');
+ok(reordered.indexOf('data-widget="exchange"')<reordered.indexOf('Recent comments')&&reordered.indexOf('Recent comments')<reordered.indexOf('data-widget="views"')&&reordered.indexOf('data-widget="views"')<reordered.indexOf('portal-popular')&&reordered.indexOf('portal-popular')<reordered.indexOf('data-widget="clocks"'),'live utilities keep their individual configured positions');
 ok(!renderPortalSidebar({config:{sidebarWidgets:[]}}).includes('portal-live-widgets'),'all disabled live widgets omit their host');
+// Exercise slot insertion and renumbering, including hidden widgets.
+const {runInNewContext}=await import('node:vm');
+const admin=await readFile(new URL('./admin-extensions.js',import.meta.url),'utf8');
+let widgetRows=[];
+const node=(tag,cls,text)=>({tag,text,value:'',children:[],append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;}});
+function rowFor(key,checked=true){const checkbox={checked},select=node('select');return {dataset:{widgetRow:key},querySelector:selector=>selector==='[data-widget]'?checkbox:select,before(item){widgetRows.splice(widgetRows.indexOf(item),1);widgetRows.splice(widgetRows.indexOf(this),0,item);},after(item){widgetRows.splice(widgetRows.indexOf(item),1);widgetRows.splice(widgetRows.indexOf(this)+1,0,item);}};}
+const preview=node('ol'),fields={querySelectorAll:()=>widgetRows,querySelector:()=>preview};
+const helpers=runInNewContext('const widgetNames={views:"Views",clocks:"Clocks",exchange:"Exchange",popular:"Popular"};'+admin.slice(admin.indexOf('function widgetPositions('),admin.indexOf('async function appearance('))+';({widgetPositions,widgetMove})',{n:node});
+widgetRows=[rowFor('popular'),rowFor('views'),rowFor('exchange',false),rowFor('clocks')];helpers.widgetPositions(fields);
+ok(widgetRows[1].querySelector('select').value==='2','slot selector shows enabled position');ok(widgetRows[2].querySelector('select').disabled,'hidden widget has no slot');
+const clockRow=widgetRows[3];helpers.widgetMove(fields,clockRow,1);ok(widgetRows[0]===clockRow,'move to first slot inserts ahead of existing widgets');ok(preview.children.map(item=>item.text).join(',')==='Clocks,Popular,Views','preview follows visible slots');
+helpers.widgetMove(fields,clockRow,3);ok(widgetRows.filter(row=>row.querySelector('[data-widget]').checked).at(-1)===clockRow,'move to last slot shifts others up');
+const hiddenRow=widgetRows.find(row=>row.dataset.widgetRow==='exchange');hiddenRow.querySelector('[data-widget]').checked=true;helpers.widgetPositions(fields);ok(hiddenRow.querySelector('select').value!=='','newly enabled widget receives a slot');
+widgetRows.forEach(row=>row.querySelector('[data-widget]').checked=false);helpers.widgetPositions(fields);ok(preview.children.length===1&&widgetRows.every(row=>row.querySelector('select').disabled),'all disabled widgets retain an honest empty preview');
 console.log('portal checks passed: '+checks);
 

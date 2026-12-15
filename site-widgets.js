@@ -82,6 +82,8 @@
   function install() {
     document.querySelectorAll('.right-rail').forEach(rail => {
       const utilities = makeWidgets();
+      const slots = rail.querySelectorAll('.portal-live-widgets[data-widget]');
+      if(slots.length){slots.forEach(host=>{const widget=utilities.querySelector('.widget-'+host.dataset.widget);if(widget)host.append(widget);});return;}
       const paperIndex = rail.querySelector('.publication-index');
       if (paperIndex && /^\/research(?:\.html)?\/?$/.test(path)) {
         rail.classList.add('research-rail');
@@ -306,3 +308,4 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install, { once: true });
   else install();
 })();
+

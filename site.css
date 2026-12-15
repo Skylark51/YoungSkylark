@@ -48,3 +48,5 @@
 .brand{font-size:20px!important;line-height:1.25;letter-spacing:-.5px;white-space:normal;overflow-wrap:normal}.brand-description{line-height:1.65}.portal-research-link{display:block;margin-top:40px;padding:28px 0;border-block:1px solid #e5e5e8}.portal-research-link h2{font-size:26px;margin:10px 0}.portal-research-link p:not(.eyebrow){font-size:13px;line-height:1.8;color:#73737b}.portal-research-link>a{display:inline-block;margin-top:12px}.portal-popular-main .portal-muted,.portal-latest>.portal-muted{padding:18px 0;line-height:1.8}
 @media(max-width:760px){.mobile-brand{font-size:17px}.portal-intro h1{font-size:38px;overflow-wrap:normal}.portal-research-link h2{font-size:23px}}
 
+
+.portal-live-widgets[data-widget]{margin-bottom:24px}
