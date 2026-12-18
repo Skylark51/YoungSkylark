@@ -59,6 +59,24 @@ export async function handlePublicFeatures(request,env,url,context){
     if(request.method==='POST'&&!reader[1]){const data=await context.readAdminJSON(request,session),label=field(data,'label',120,true,true);if(!['neighbor','mutual'].includes(data.tier))fail(400,'독자 등급을 확인해 주세요.');const code=randomCode(),id=crypto.randomUUID(),createdAt=new Date().toISOString();await env.DB.prepare('INSERT INTO cms_readers(id,label,tier,code_hash,active,created_at) VALUES(?,?,?,?,1,?)').bind(id,label,data.tier,await digest(code),createdAt).run();return json({reader:{id,label,tier:data.tier,active:true,createdAt},code},201);}
     if(request.method==='PUT'&&reader[1]){const data=await context.readAdminJSON(request,session),existing=await env.DB.prepare('SELECT tier,active FROM cms_readers WHERE id=?').bind(reader[1]).first();if(!existing)fail(404,'독자를 찾을 수 없습니다.');if(data.active!==undefined&&typeof data.active!=='boolean')fail(400,'독자 활성 상태를 확인해 주세요.');if(data.tier!==undefined&&!['neighbor','mutual'].includes(data.tier))fail(400,'독자 등급을 확인해 주세요.');await env.DB.prepare('UPDATE cms_readers SET tier=?,active=? WHERE id=?').bind(data.tier||existing.tier,data.active===undefined?existing.active:(data.active?1:0),reader[1]).run();return json({ok:true});}fail(405,'지원하지 않는 요청입니다.');}
   }
+  const toolReaction=path.match(/^\/api\/tool-interactions\/([a-z0-9-]+)$/);
+  if(toolReaction){
+   if(!new Set(["boltzmann-population", "cagr", "compound-interest", "date-calculator", "dilution", "duplicate-lines", "energy-converter", "equilibrium-constant", "eyring-rate", "ideal-gas", "inflation", "interpolation", "investment-return", "linear-regression", "loan-payment", "markdown-table", "molarity", "molecular-weight", "number-list", "photon-converter", "pressure-temperature", "ratio-scaler", "reaction-equivalents", "reaction-selectivity", "reaction-yield", "reading-time", "relative-energy", "savings-goal", "significant-figures", "text-case", "text-cleaner", "text-diff", "thermodynamics", "time-sum", "time-zones", "uncertainty", "unit-converter", "percentage", "number-summary", "word-counter"]).has(toolReaction[1]))fail(404,'Tool not found.');
+   const id='tool:'+toolReaction[1];
+   let voter=cookie(request,'ys_like'),headers={};
+   if(request.method==='POST'){
+    const data=await publicJSON(request,1000);if(typeof data.liked!=='boolean')fail(400,'Check the like state.');
+    await rateLimit(request,env,'tool-like',30,60000,id);
+    if(!/^[a-f0-9]{64}$/.test(voter))voter=randomCode();
+    const hash=await digest(voter);
+    if(data.liked)await env.DB.prepare('INSERT OR IGNORE INTO cms_likes(post_id,voter_hash,created_at) VALUES(?,?,?)').bind(id,hash,new Date().toISOString()).run();
+    else await env.DB.prepare('DELETE FROM cms_likes WHERE post_id=? AND voter_hash=?').bind(id,hash).run();
+    headers={'set-cookie':setCookie('ys_like',voter,31536000)};
+   }else if(request.method!=='GET')fail(405,'Method not allowed.');
+   const likes=Number((await env.DB.prepare('SELECT COUNT(*) AS count FROM cms_likes WHERE post_id=?').bind(id).first())?.count||0);
+   const liked=/^[a-f0-9]{64}$/.test(voter)&&!!await env.DB.prepare('SELECT post_id FROM cms_likes WHERE post_id=? AND voter_hash=?').bind(id,await digest(voter)).first();
+   return json({likes,liked},200,headers);
+  }
   const reactions=path.match(/^\/api\/post-interactions\/([a-z0-9-]+)(?:\/(comments|like))?$/);
   if(reactions){const post=await resolvePost(context,reactions[1],request,env),settings=post.settings||{};
    if(request.method==='GET'&&!reactions[2]){const comments=settings.allowComments===false?[]:(await env.DB.prepare("SELECT id,author,body,parent_id,created_at FROM cms_comments WHERE post_id=? AND status='approved' ORDER BY created_at LIMIT 200").bind(post.id).all()).results||[];const count=settings.allowLikes===false?0:Number((await env.DB.prepare('SELECT COUNT(*) AS count FROM cms_likes WHERE post_id=?').bind(post.id).first())?.count||0);const voter=cookie(request,'ys_like');const liked=/^[a-f0-9]{64}$/.test(voter)&&!!await env.DB.prepare('SELECT post_id FROM cms_likes WHERE post_id=? AND voter_hash=?').bind(post.id,await digest(voter)).first();return json({comments:comments.map(c=>({id:c.id,author:c.author,body:c.body,parentId:c.parent_id,createdAt:c.created_at})),likes:count,liked});}

@@ -230,5 +230,20 @@ r=await secondSandbox.testAPI.handlePublicFeatures(isolatedReq,env,new URL(isola
 check(r.status===429,'fresh Worker isolate cannot reset the rate limit');
 check(sqlite.prepare('SELECT value FROM cms_public_security WHERE name=?').get('rate-limit-salt').value===seed,'Worker restart preserves the shared HMAC seed');
 
-sqlite.close();
+// Tool counts are global, isolated from posts, and writes are idempotent.
+r=await handle('/api/tool-interactions/relative-energy');assert.equal((await r.json()).likes,0);
+r=await handle('/api/tool-interactions/relative-energy','POST',{liked:true});assert.equal(r.status,200);
+const toolCookie=r.headers.get('set-cookie').split(';')[0];assert.equal((await r.json()).likes,1);
+for(let i=0;i<2;i++){r=await handle('/api/tool-interactions/relative-energy','POST',{liked:true},{headers:{cookie:toolCookie}});assert.equal((await r.json()).likes,1);}
+r=await handle('/api/tool-interactions/relative-energy','GET',undefined,{headers:{cookie:toolCookie}});assert.equal((await r.json()).liked,true);
+r=await handle('/api/tool-interactions/relative-energy');assert.equal((await r.json()).likes,1);
+r=await handle('/api/tool-interactions/percentage');assert.equal((await r.json()).likes,0);
+r=await handle('/api/tool-interactions/relative-energy','POST',{liked:false},{headers:{cookie:toolCookie}});assert.equal((await r.json()).likes,0);
+await expectStatus('/api/tool-interactions/not-a-tool','GET',undefined,404,undefined,'en');
+await expectStatus('/api/tool-interactions/relative-energy','POST',{},400,undefined,'en');
+await expectStatus('/api/tool-interactions/relative-energy','POST',{liked:true},403,{headers:{origin:'https://other.example'}},'en');
+console.log('Tool like checks passed');
 console.log('cms-public checks passed: '+checks);
+
+
+sqlite.close();

@@ -50,3 +50,5 @@
 
 
 .portal-live-widgets[data-widget]{margin-bottom:24px}
+
+.tool-feedback{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin:24px 0;padding:20px 0;border-top:1px solid var(--line,#dedede);border-bottom:1px solid var(--line,#dedede)}.tool-feedback p{margin:0}.tool-feedback button{min-height:44px;white-space:nowrap}.tool-feedback button[aria-pressed="true"]{background:#222;color:#fff;border-color:#222}.tool-feedback-status{flex-basis:100%;font-size:.85rem;color:#666}.tool-feedback-status:empty{display:none}
