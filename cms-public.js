@@ -1,3 +1,4 @@
+const TOOL_IDS=["boltzmann-population", "cagr", "compound-interest", "date-calculator", "dilution", "duplicate-lines", "energy-converter", "equilibrium-constant", "eyring-rate", "ideal-gas", "inflation", "interpolation", "investment-return", "linear-regression", "loan-payment", "markdown-table", "molarity", "molecular-weight", "number-list", "photon-converter", "pressure-temperature", "ratio-scaler", "reaction-equivalents", "reaction-selectivity", "reaction-yield", "reading-time", "relative-energy", "savings-goal", "significant-figures", "text-case", "text-cleaner", "text-diff", "thermodynamics", "time-sum", "time-zones", "uncertainty", "unit-converter", "percentage", "number-summary", "word-counter"];
 const ORIGIN='https://youngskylark.com';
 const htmlEscape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const json=(data,status=200,headers={})=>new Response(JSON.stringify(data),{status,headers:{'content-type':'application/json; charset=utf-8','cache-control':'no-store','x-robots-tag':'noindex','x-content-type-options':'nosniff',...headers}});
@@ -45,6 +46,19 @@ async function resolvePost(context,slug,request,env){const post=await context.ge
 export async function handlePublicFeatures(request,env,url,context){
  try{
   const path=url.pathname;
+  if(path==='/api/admin/tool-stats'){
+   await context.authenticate(request);
+   if(request.method!=='GET')fail(405,'Method not allowed.');
+   if(!env.DB)fail(503,'Statistics storage is unavailable.');
+   const today=new Date(Date.now()+32400000).toISOString().slice(0,10),from=new Date(Date.now()+32400000-29*86400000).toISOString().slice(0,10);
+   const results=await env.DB.batch([
+    env.DB.prepare("SELECT post_id,COUNT(*) AS likes FROM cms_likes WHERE post_id LIKE 'tool:%' GROUP BY post_id"),
+    env.DB.prepare('SELECT path,SUM(views) AS total,SUM(CASE WHEN day_kst=? THEN views ELSE 0 END) AS today,SUM(CASE WHEN day_kst>=? AND day_kst<=? THEN views ELSE 0 END) AS month FROM cms_traffic_pages GROUP BY path').bind(today,from,today),
+    env.DB.prepare("SELECT value FROM cms_public_security WHERE name='traffic-tracked-since'")
+   ]);
+   const likes=new Map((results[0].results||[]).map(r=>[r.post_id,Number(r.likes)])),views=new Map((results[1].results||[]).map(r=>[r.path,r]));
+   return json({today,from,trackedSince:results[2].results?.[0]?.value||null,tools:TOOL_IDS.map(id=>{const paths=['/'+id,'/'+id+'.html','/'+id+'/'],rows=paths.map(path=>views.get(path)).filter(Boolean),sum=key=>rows.reduce((n,r)=>n+Number(r[key]||0),0);return{id,path:'/'+id,likes:likes.get('tool:'+id)||0,todayViews:sum('today'),monthViews:sum('month'),totalViews:sum('total')};})});
+  }
   if(path==='/reader'&&request.method==='GET'){const next=safeNext(url.searchParams.get('next')||'/');return html(page('Reader access','<h1>Reader access</h1><p>Use the private access code supplied by the site owner. Reader groups apply to this website only.</p><form data-reader-login data-next="'+htmlEscape(next)+'"><label>Access code<input name="code" type="password" required autocomplete="off"></label><button>Continue</button><p role="status"></p></form>'));}
   if(path==='/api/reader/login'&&request.method==='POST'){const data=await publicJSON(request,1000);await rateLimit(request,env,'reader',10,900000);const code=field(data,'code',64,true);if(!/^[a-f0-9]{64}$/.test(code))fail(403,'Invalid access code.');const reader=await env.DB.prepare('SELECT id FROM cms_readers WHERE code_hash=? AND active=1').bind(await digest(code)).first();if(!reader)fail(403,'Invalid or revoked access code.');return json({ok:true},200,{'set-cookie':setCookie('ys_reader',code,604800)});}
   if(path==='/api/reader/logout'&&request.method==='POST'){await publicJSON(request,1000);return json({ok:true},200,{'set-cookie':setCookie('ys_reader','',0)});}
@@ -61,7 +75,7 @@ export async function handlePublicFeatures(request,env,url,context){
   }
   const toolReaction=path.match(/^\/api\/tool-interactions\/([a-z0-9-]+)$/);
   if(toolReaction){
-   if(!new Set(["boltzmann-population", "cagr", "compound-interest", "date-calculator", "dilution", "duplicate-lines", "energy-converter", "equilibrium-constant", "eyring-rate", "ideal-gas", "inflation", "interpolation", "investment-return", "linear-regression", "loan-payment", "markdown-table", "molarity", "molecular-weight", "number-list", "photon-converter", "pressure-temperature", "ratio-scaler", "reaction-equivalents", "reaction-selectivity", "reaction-yield", "reading-time", "relative-energy", "savings-goal", "significant-figures", "text-case", "text-cleaner", "text-diff", "thermodynamics", "time-sum", "time-zones", "uncertainty", "unit-converter", "percentage", "number-summary", "word-counter"]).has(toolReaction[1]))fail(404,'Tool not found.');
+   if(!new Set(TOOL_IDS).has(toolReaction[1]))fail(404,'Tool not found.');
    const id='tool:'+toolReaction[1];
    let voter=cookie(request,'ys_like'),headers={};
    if(request.method==='POST'){

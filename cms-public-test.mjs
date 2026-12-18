@@ -242,6 +242,21 @@ r=await handle('/api/tool-interactions/relative-energy','POST',{liked:false},{he
 await expectStatus('/api/tool-interactions/not-a-tool','GET',undefined,404,undefined,'en');
 await expectStatus('/api/tool-interactions/relative-energy','POST',{},400,undefined,'en');
 await expectStatus('/api/tool-interactions/relative-energy','POST',{liked:true},403,{headers:{origin:'https://other.example'}},'en');
+sqlite.exec("CREATE TABLE IF NOT EXISTS cms_traffic_pages(day_kst TEXT,path TEXT,views INTEGER,PRIMARY KEY(day_kst,path))");
+const statsToday=new TestDate(clockNow+32400000).toISOString().slice(0,10);
+sqlite.prepare('INSERT INTO cms_traffic_pages VALUES(?,?,?)').run(statsToday,'/relative-energy',12);
+sqlite.prepare('INSERT INTO cms_traffic_pages VALUES(?,?,?)').run(statsToday,'/relative-energy.html',3);
+sqlite.prepare('INSERT INTO cms_traffic_pages VALUES(?,?,?)').run('2001-01-01','/relative-energy',8);
+sqlite.prepare('INSERT INTO cms_traffic_pages VALUES(?,?,?)').run(statsToday,'/about',100);
+await expectStatus('/api/admin/tool-stats','GET',undefined,401,undefined,'ko');
+r=await handle('/api/tool-interactions/relative-energy','POST',{liked:true},{headers:{cookie:toolCookie}});
+r=await handle('/api/admin/tool-stats','GET',undefined,{admin:true});assert.equal(r.status,200);
+const toolStats=await r.json();assert.equal(toolStats.tools.length,40);
+const energyStats=toolStats.tools.find(t=>t.id==='relative-energy');assert.equal(energyStats.likes,1);assert.equal(energyStats.todayViews,15);assert.equal(energyStats.monthViews,15);assert.equal(energyStats.totalViews,23);
+assert.equal(toolStats.tools.find(t=>t.id==='percentage').totalViews,0);
+assert.ok(toolStats.tools.every(t=>t.id!=='about'));
+await expectStatus('/api/admin/tool-stats','POST',{},405,{admin:true},'en');
+console.log('Admin tool statistics checks passed');
 console.log('Tool like checks passed');
 console.log('cms-public checks passed: '+checks);
 

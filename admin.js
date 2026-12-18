@@ -98,8 +98,25 @@ async function showPanel(name,skipCheck=false){
  else if(name==='settings'){S.defaults={...S.defaults,...(await api('/api/admin/settings')).settings};renderSettings($('default-settings-fields'),S.defaults,'default');}
  }catch(e){fail(e,true);}
 }
+async function toolStats(){
+ const host=$('tool-stats');if(!host)return;host.textContent='불러오는 중…';
+ try{const data=await api('/api/admin/tool-stats'),catalog=new Map((window.YoungSkylarkCatalog?.tools||[]).map(t=>[t.id,t.title||t.name||t.id]));
+ const tools=data.tools.map(t=>({...t,name:catalog.get(t.id)||t.id})),fmt=n=>n.toLocaleString('ko-KR');host.replaceChildren();
+ const summary=el('p','muted');summary.textContent=tools.length+'개 계산기 · 좋아요 '+fmt(tools.reduce((n,t)=>n+t.likes,0))+'개 · 누적 조회 '+fmt(tools.reduce((n,t)=>n+t.totalViews,0))+'회';host.append(summary);
+ const controls=el('div','tool-stats-controls'),search=el('input'),sort=el('select');search.type='search';search.placeholder='계산기 이름 검색';search.setAttribute('aria-label','계산기 이름 검색');sort.setAttribute('aria-label','계산기 통계 정렬');
+ for(const [key,label] of [['likes','좋아요 많은 순'],['totalViews','누적 조회 많은 순'],['monthViews','최근 30일 조회 많은 순'],['todayViews','오늘 조회 많은 순'],['name','이름순']]){const option=el('option','',label);option.value=key;sort.append(option);}controls.append(search,sort);host.append(controls);
+ const wrap=el('div','tool-stats-scroll'),table=el('table','tool-stats-table'),caption=el('caption','sr-only','계산기별 좋아요 및 조회수'),head=el('thead'),tr=el('tr'),body=el('tbody');
+ for(const text of ['계산기','좋아요','오늘 조회','최근 30일 조회','누적 조회']){const th=el('th','',text);th.scope='col';tr.append(th);}head.append(tr);table.append(caption,head,body);wrap.append(table);host.append(wrap);
+ function render(){body.replaceChildren();const query=search.value.trim().toLowerCase(),rows=tools.filter(t=>(t.name+' '+t.id).toLowerCase().includes(query)).sort((a,b)=>sort.value==='name'?a.name.localeCompare(b.name):b[sort.value]-a[sort.value]||a.name.localeCompare(b.name));
+ for(const t of rows){const row=el('tr'),name=el('th'),link=el('a','',t.name);name.scope='row';link.href=t.path;link.target='_blank';link.rel='noopener';name.append(link);row.append(name);for(const key of ['likes','todayViews','monthViews','totalViews'])row.append(el('td','',fmt(t[key])));body.append(row);}if(!rows.length){const row=el('tr'),cell=el('td','','검색 결과가 없습니다.');cell.colSpan=5;row.append(cell);body.append(row);}}
+ search.addEventListener('input',render);sort.addEventListener('change',render);render();
+ host.append(el('p','muted small','한국 시간 기준. 조회수는 기본 봇과 같은 페이지의 30분 중복을 제외한 기존 집계입니다. 좋아요는 현재 누적 개수입니다.'+(data.trackedSince?' 조회 집계 시작: '+niceDate(data.trackedSince):'')));
+ }catch(error){host.textContent='계산기 통계를 불러오지 못했습니다. '+readableError(error);}
+}
+
 async function dashboard(){
  const stats=await api('/api/admin/stats');await loadPosts();
+ await toolStats();
  const v=stats.views||{},visitor=stats.visitors||{},metrics=$('dashboard-metrics'),visitorMetrics=$('visitor-metrics');
  const number=value=>typeof value==='number'&&Number.isFinite(value)&&value>=0?value.toLocaleString('ko-KR'):'—';
  function cards(host,values){host.replaceChildren();values.forEach(([name,value])=>{const node=el('div','dash-metric');node.append(el('span','',name),el('strong','',number(value)));host.append(node);});}
